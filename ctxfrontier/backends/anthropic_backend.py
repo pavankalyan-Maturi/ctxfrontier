@@ -21,7 +21,9 @@ MAX_PROMPT_TOKENS = 100_000   # Haiku 5.5 price jumps 5x above this
 
 
 def _client() -> anthropic.Anthropic:
-    key = os.environ.get("BENCH_ANTHROPIC_KEY")
+    # Strip whitespace/newlines a pasted secret may carry; they make the
+    # x-api-key header illegal (httpx LocalProtocolError) before any request is sent.
+    key = (os.environ.get("BENCH_ANTHROPIC_KEY") or "").strip()
     if not key:
         raise RuntimeError("BENCH_ANTHROPIC_KEY is not set")
     return anthropic.Anthropic(api_key=key, max_retries=3, timeout=120.0)
