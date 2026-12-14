@@ -55,6 +55,12 @@ jobs:
         env:
           CONFIG: ${{ inputs.config }}
         run: python scripts/dedupe_hypotheses.py "configs/${CONFIG}.toml" "analysis/replay/${CONFIG}"
+      - name: W1 arm-by-arm comparison (prompt hashes, cache keys, answers by question type)
+        if: ${{ inputs.config == 'main_haiku' }}
+        run: |
+          python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv full:json 50 200 800
+          python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv rag:8 50 200 800
+          python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier schema full:csv 50 200 800 2000
       - name: Upload analysis
         if: always()
         uses: actions/upload-artifact@v4

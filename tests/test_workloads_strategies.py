@@ -48,3 +48,15 @@ def test_every_strategy_runs_every_supported_workload(wl, strategy):
     except StopIteration as s:
         assert isinstance(s.value, str)
     assert n >= 1
+
+
+def test_w1_distinct_items_send_distinct_prompts():
+    from ctxfrontier.workloads import make_workload
+    wl = make_workload("w1_tabular")
+    plain = wl.items("test", 200, 40, kinds=["count", "sum", "argmax"])
+    assert len({i.question for i in plain}) < len(plain)          # default can repeat (kept for old runs)
+    dist = wl.items("test", 200, 40, kinds=["count", "sum", "argmax"], distinct=True)
+    assert len({i.question for i in dist}) == len(dist) > 0
+    ids = wl.items("test", 200, 30, kinds=["ids"], output_modes=["ids", "prose"], distinct=True)
+    qs = [i.question for i in ids if i.params["output_mode"] == "ids"]
+    assert len(set(qs)) == len(qs)

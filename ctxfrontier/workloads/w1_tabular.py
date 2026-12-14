@@ -43,15 +43,27 @@ class TabularQA(Workload):
     size_label = "rows"
 
     def items(self, split: str, size: int, n: int, output_modes=("ids",),
-              kinds=("lookup", "count", "sum", "argmax", "ids")) -> list[Item]:
+              kinds=("lookup", "count", "sum", "argmax", "ids"), distinct: bool = False) -> list[Item]:
+        """`distinct=True` re-draws a question already asked in this cell (up to 200
+        tries) and skips the slot if none is left, so every item sends a different
+        prompt. Off by default so earlier runs' items (and cached answers) are unchanged."""
         rng = random.Random(SPLIT_SEED[split] + size)
         rows = make_table(rng, size)
         units = [Unit(uid=r["order_id"], text="", kind="row", meta=r) for r in rows]
         items = []
         kinds = list(kinds)
+        asked: set[str] = set()
         for j in range(n):
             kind = kinds[j % len(kinds)]
             q, dsl, ev_rows = self._question(rng, rows, kind)
+            if distinct:
+                tries = 0
+                while q in asked and tries < 200:
+                    q, dsl, ev_rows = self._question(rng, rows, kind)
+                    tries += 1
+                if q in asked:
+                    continue
+            asked.add(q)
             gold = execute_dsl(rows, dsl)
             modes = output_modes if kind == "ids" else ("plain",)
             for mode in modes:
