@@ -51,6 +51,7 @@ class CostTracker:
             self.spent += actual
             self.by_phase[phase] = self.by_phase.get(phase, 0.0) + actual
             if self.ledger and actual > 0:
+                self.ledger.parent.mkdir(parents=True, exist_ok=True)
                 with self.ledger.open("a") as f:
                     f.write(json.dumps({"phase": phase, "cost": actual, "note": note}) + "\n")
             if self.spent > self.hard_cap:          # should be impossible given reserve()
