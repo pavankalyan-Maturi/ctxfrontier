@@ -30,7 +30,7 @@ for ep in build_episodes(cfg, {"w1_tabular"}):
     ans = extract_answer(r.text) if r else None
     by[(p["size"], ep.item.item_id)][ep.strategy] = {
         "key": k, "prompt": hashlib.sha256(req.prompt_text().encode()).hexdigest(), "ans": ans,
-        "ok": wl.score(ans, ep.item.gold) if r else None, "kind": p["qtype"], "gold": ep.item.gold}
+        "ok": wl.score(ans, ep.item.gold) if r else None, "stop": r.stop_reason if r else None, "kind": p["qtype"], "gold": ep.item.gold}
 
 for size in sizes:
     rows = [v for (s, _), v in by.items() if s == size and arm_a in v and arm_b in v]
@@ -41,6 +41,10 @@ for size in sizes:
     print(f"\n### {arm_a} vs {arm_b} at {size} rows: {len(rows)} items")
     print(f"- shared cache keys: {same_key}; identical prompts: {same_prompt}; identical extracted answers: {same_ans}")
     print(f"- (A correct, B correct) counts: {dict(agree)}")
+    for arm in (arm_a, arm_b):
+        st = Counter(v[arm]["stop"] for v in rows)
+        wrong_trunc = sum(1 for v in rows if v[arm]["stop"] == "max_tokens" and not v[arm]["ok"])
+        print(f"- {arm} stop reasons: {dict(st)}; wrong AND cut off at max_tokens: {wrong_trunc}")
     print("| question type | n | acc A | acc B | identical answers |\n|---|---|---|---|---|")
     kinds = sorted({v[arm_a]["kind"] for v in rows})
     for kd in kinds:

@@ -60,7 +60,7 @@ jobs:
         run: |
           python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv full:json 50 200 800
           python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv rag:8 50 200 800
-          python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier schema full:csv 50 200 800 2000
+          python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv schema 2000
       - name: Upload analysis
         if: always()
         uses: actions/upload-artifact@v4
