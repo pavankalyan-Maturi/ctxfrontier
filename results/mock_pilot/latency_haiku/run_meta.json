@@ -1,0 +1,19 @@
+{
+  "name": "latency_haiku",
+  "model": "claude-haiku-5-5",
+  "backend": "mock",
+  "mode": "latency",
+  "profile": {
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": "low"
+  },
+  "split": "test",
+  "episodes": 150,
+  "spent_total_usd": 1.164817,
+  "stop_at": 4.5,
+  "stopped": null,
+  "wall_s": 0.59,
+  "finished_utc": "2026-12-14T22:08:42Z"
+}

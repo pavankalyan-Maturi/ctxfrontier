@@ -1,0 +1,11 @@
+{
+  "episodes": 150,
+  "calls": 325,
+  "est_usd": 0.26533145,
+  "upper_usd": 0.38114145,
+  "too_long": 0,
+  "dropped_episodes": 0,
+  "already_spent_usd": 0.9961,
+  "room_usd": 3.5039,
+  "stop_at": 4.5
+}

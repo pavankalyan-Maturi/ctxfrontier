@@ -1,0 +1,32 @@
+# Check model: Claude Sonnet 5.5 on a small slice (about 100 calls) to see whether
+# Haiku's ordering holds on a stronger model, for the top-ranked hypotheses
+# (H2 schema vs raw CSV, H5 IDs vs prose, H4 typed vs summary handoff). Thinking off is
+# `between_tools` on Sonnet 5.5 (`disabled` is rejected).
+[run]
+name = "check_sonnet"
+model = "claude-sonnet-5-5"
+backend = "anthropic"
+mode = "quality"
+profile = { thinking = { type = "between_tools" }, effort = "low" }
+split = "test"
+repeats = 1
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [800]
+n = 10
+strategies = ["full:csv", "schema"]
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"] }
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [200]
+n = 8
+strategies = ["full:csv"]
+kwargs = { kinds = ["ids"], output_modes = ["ids", "prose"] }
+
+[[cell]]
+workload = "w5_handoff"
+sizes = [20]
+n = 8
+strategies = ["summary:10", "typed"]

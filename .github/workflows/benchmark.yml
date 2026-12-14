@@ -1,0 +1,102 @@
+name: benchmark (manual, real API)
+run-name: "benchmark ${{ inputs.config }}${{ inputs.dry_run && ' (dry run, no spend)' || '' }}: ${{ inputs.config == 'main_haiku' && 'quality matrix, H2 at 2000 rows x400, H5 ids vs prose x160' || inputs.config == 'latency_haiku' && 'sequential TTFT and latency, H5 30 pairs, H2 2000 rows' || 'Sonnet check of the Haiku ordering' }}"
+# Manual only. Reads the key from the repository secret BENCH_ANTHROPIC_KEY and
+# passes it to the harness as the env var BENCH_ANTHROPIC_KEY; it is never printed.
+# Spend is tracked in a ledger kept in the Actions cache together with the response
+# cache, so the $4.50 auto-stop applies across ALL runs of this workflow, and a
+# re-run only pays for requests it has not already made.
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: "Which run (see configs/)"
+        type: choice
+        options: [main_haiku, latency_haiku, check_sonnet]
+        default: main_haiku
+      workloads:
+        description: "Workload subset: 'all' or a comma list, e.g. w1_tabular,w3_multihop"
+        type: string
+        default: all
+      budget:
+        description: "Auto-stop in USD for cumulative spend (clamped to 4.50)"
+        type: string
+        default: "4.50"
+      dry_run:
+        description: "Only print the plan and cost estimate"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ctxfrontier-spend      # one spending run at a time (shared ledger)
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore response cache, spend ledger and earlier results
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}
+          restore-keys: ctxfrontier-
+      - name: Validate inputs
+        env:
+          WORKLOADS: ${{ inputs.workloads }}
+          BUDGET: ${{ inputs.budget }}
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          w = os.environ["WORKLOADS"].strip()
+          ok = {"all", "w1_tabular", "w2_support", "w3_multihop", "w4_agent", "w5_handoff"}
+          if not all(x in ok for x in w.split(",")):
+              sys.exit(f"unknown workload in {w!r}")
+          b = float(os.environ["BUDGET"])
+          if not 0 < b <= 4.50:
+              sys.exit("budget must be in (0, 4.50]")
+          PY
+      - name: Plan and cost estimate
+        env:
+          CONFIG: ${{ inputs.config }}
+          WORKLOADS: ${{ inputs.workloads }}
+          BUDGET: ${{ inputs.budget }}
+        run: python -m ctxfrontier plan "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" --backend anthropic
+      - name: Run benchmark
+        if: ${{ !inputs.dry_run }}
+        env:
+          BENCH_ANTHROPIC_KEY: ${{ secrets.BENCH_ANTHROPIC_KEY }}
+          CONFIG: ${{ inputs.config }}
+          WORKLOADS: ${{ inputs.workloads }}
+          BUDGET: ${{ inputs.budget }}
+        run: |
+          python -m ctxfrontier -v run "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" \
+            --backend anthropic --out .cache/ctxfrontier/results 2>&1 | tee run.log
+      - name: Save response cache, spend ledger and results
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}
+      - name: Build report from every run so far
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          dirs=$(find .cache/ctxfrontier/results -mindepth 2 -maxdepth 2 -name run_meta.json -printf '%h\n' | sort)
+          if [ -n "$dirs" ]; then python -m ctxfrontier report $dirs --out report; fi
+      - name: Upload results, logs and plots
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctxfrontier-${{ inputs.config }}-${{ github.run_id }}
+          path: |
+            report/
+            .cache/ctxfrontier/results/
+            .cache/ctxfrontier/ledger-*.jsonl
+            run.log
+          if-no-files-found: warn

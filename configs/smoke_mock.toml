@@ -1,0 +1,39 @@
+# Tiny end-to-end run on the deterministic mock backend (used by CI; no key needed).
+[run]
+name = "smoke_mock"
+model = "claude-haiku-5-5"
+backend = "mock"
+mode = "quality"
+split = "dev"
+min_batch = 10
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [50]
+n = 5
+strategies = ["full:csv", "full:json", "schema"]
+kwargs = { output_modes = ["ids", "prose"] }
+
+[[cell]]
+workload = "w2_support"
+sizes = [20]
+n = 3
+strategies = ["full", "summary:5", "toc"]
+
+[[cell]]
+workload = "w3_multihop"
+sizes = [50]
+n = 4
+strategies = ["full", "rag:8", "toc", "lingua", "lingua_qi", "cache"]
+
+[[cell]]
+workload = "w4_agent"
+sizes = [10]
+n = 3
+strategies = ["full", "typed"]
+
+[[cell]]
+workload = "w5_handoff"
+sizes = [6]
+n = 4
+strategies = ["summary:5", "typed"]

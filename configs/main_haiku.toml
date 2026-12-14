@@ -1,0 +1,74 @@
+# Main quality matrix: Claude Haiku 5.5, Message Batches API (50% off), thinking off, effort low.
+# `ctxfrontier plan configs/main_haiku.toml --backend anthropic` prints the cost estimate first.
+#
+# Sized for the two headline hypotheses (see paper/positioning.md, "Power design"):
+#   H2 schema card + query vs raw CSV: 400 items at 2,000 rows, 1 repeat: enough for
+#   Wilson intervals to separate a 10-point gap at any accuracy level (hardest: 0.45 vs 0.55).
+#   H5 IDs vs prose output: 160 id-list items (80 at 50 rows, 80 at 200), 1 repeat:
+#   its answers are short and paired, so new items narrow the CI more than repeats.
+# Repeats, where a cell sets them, are averaged per item before any CI.
+# The other cells keep n=24-30 for the frontiers.
+[run]
+name = "main_haiku"
+model = "claude-haiku-5-5"
+backend = "anthropic"
+mode = "quality"
+profile = { thinking = { type = "disabled" }, effort = "low" }
+split = "test"
+repeats = 1
+
+# H2 headline: largest table, plain questions only.
+[[cell]]
+workload = "w1_tabular"
+sizes = [2000]
+n = 400
+repeats = 1
+strategies = ["full:csv", "schema"]
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"] }
+
+# H2 crossover curve and H1 (CSV vs JSON; JSON at 2,000 rows exceeds the 100K prompt cap).
+[[cell]]
+workload = "w1_tabular"
+sizes = [50, 200, 800]
+n = 24
+strategies = ["full:csv", "full:json", "schema", "rag:8"]
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"] }
+
+# H5 headline: id-list questions answered as IDs or as prose, same context.
+[[cell]]
+workload = "w1_tabular"
+sizes = [50, 200]
+n = 80
+strategies = ["full:csv"]
+kwargs = { kinds = ["ids"], output_modes = ["ids", "prose"] }
+
+[[cell]]
+workload = "w2_support"
+sizes = [20, 60, 150]
+n = 24
+strategies = ["full", "window:1500", "summary:10", "rag:8", "toc"]
+
+[[cell]]
+workload = "w3_multihop"
+sizes = [50, 200, 600]
+n = 24
+strategies = ["full", "rag:8", "toc", "cache"]
+
+# H6 only needs the largest corpus.
+[[cell]]
+workload = "w3_multihop"
+sizes = [600]
+n = 24
+strategies = ["lingua:0.3", "lingua_qi:0.3"]
+
+[[cell]]
+workload = "w4_agent"
+sizes = [10, 25, 50, 100]
+n = 24
+strategies = ["full", "window:1500", "summary:10", "typed", "rag:8", "toc"]
+
+[[cell]]
+workload = "w5_handoff"
+sizes = [6, 20, 60]
+n = 30
+strategies = ["full", "window:1000", "summary:10", "typed", "lingua:0.3"]

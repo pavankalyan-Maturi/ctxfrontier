@@ -1,0 +1,39 @@
+name: smoke (one tiny real call)
+run-name: "smoke: one claude-haiku-5-5 call to check the BENCH_ANTHROPIC_KEY secret"
+# Manual only. Makes ONE claude-haiku-5-5 call (16 max output tokens, well under
+# $0.001) to check that the BENCH_ANTHROPIC_KEY secret works. The key is passed
+# to the harness as an environment variable and is never printed.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ctxfrontier-spend      # never overlaps a benchmark run (shared spend ledger)
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore spend ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}
+          restore-keys: ctxfrontier-
+      - name: One tiny call
+        env:
+          BENCH_ANTHROPIC_KEY: ${{ secrets.BENCH_ANTHROPIC_KEY }}
+        run: python -m ctxfrontier smoke --model claude-haiku-5-5
+      - name: Save spend ledger
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}

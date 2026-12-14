@@ -1,0 +1,38 @@
+# Latency subset: synchronous streaming calls, one at a time (TTFT and total time).
+# GitHub-hosted runners add network variance: compare latency only within one run.
+# Weighted toward the headline hypotheses: H5 (IDs vs prose, 30 pairs) and H2 (2,000 rows).
+[run]
+name = "latency_haiku"
+model = "claude-haiku-5-5"
+backend = "anthropic"
+mode = "latency"
+profile = { thinking = { type = "disabled" }, effort = "low" }
+split = "test"
+repeats = 1
+concurrency = 1
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [200]
+n = 30
+strategies = ["full:csv"]
+kwargs = { kinds = ["ids"], output_modes = ["ids", "prose"] }
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [2000]
+n = 10
+strategies = ["full:csv", "schema"]
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"] }
+
+[[cell]]
+workload = "w2_support"
+sizes = [150]
+n = 10
+strategies = ["full", "summary:10", "rag:8"]
+
+[[cell]]
+workload = "w3_multihop"
+sizes = [600]
+n = 10
+strategies = ["full", "cache", "rag:8", "toc"]
