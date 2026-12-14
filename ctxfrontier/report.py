@@ -146,11 +146,15 @@ def plots(rows: list[dict], out_dir: Path, mock: bool) -> list[str]:
                             textcoords="offset points")
         front = pareto_front([(r["strategy"], r["in_tok"], r["acc"]) for r in rs if r["size"] == smax])
         a1.step([p[1] for p in front], [p[2] for p in front], where="post", linewidth=1)
-        a1.set_xscale("log")
-        a1.set_xlabel("mean input tokens per question (log)")
+        # log scale only when every plotted value is positive (a run stopped before any
+        # answer has 0 tokens everywhere, which made matplotlib raise)
+        xs1 = [r["in_tok"] for r in rs if r["size"] == smax]
+        log1 = bool(xs1) and all(x and x > 0 for x in xs1)
+        a1.set_xscale("log" if log1 else "linear")
+        a1.set_xlabel("mean input tokens per question" + (" (log)" if log1 else ""))
         a1.set_ylabel("accuracy")
         a1.set_title(f"{wl}: Pareto frontier at size {smax}")
-        a2.set_xscale("log")
+        a2.set_xscale("log" if all(r["size"] > 0 for r in rs) else "linear")
         a2.set_xlabel("context size")
         a2.set_title("accuracy vs size")
         a2.legend(fontsize=7)

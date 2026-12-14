@@ -1,0 +1,59 @@
+name: analyze cached results (free, no API calls)
+run-name: "analyze cached results from ${{ inputs.cache_key }}"
+# Manual only. Uses NO secrets and makes NO API calls: it restores a saved
+# response cache, audits estimated vs actual tokens, replays the config from the
+# cache (uncached requests are marked not_run, never sent) and builds the report
+# and hypothesis table from what was answered. Everything is printed to the log.
+on:
+  workflow_dispatch:
+    inputs:
+      cache_key:
+        description: "Exact Actions cache key to restore"
+        type: string
+        default: ctxfrontier-49412630130-1
+      config:
+        description: "Config to audit and replay"
+        type: choice
+        options: [main_haiku, latency_haiku, check_sonnet]
+        default: main_haiku
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore the response cache (exact key)
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ${{ inputs.cache_key }}
+          fail-on-cache-miss: true
+      - name: Token audit (estimated vs actual)
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: python -m ctxfrontier token-audit "configs/${CONFIG}.toml" --cache .cache/ctxfrontier --out analysis/token_audit.md
+      - name: Replay from cache (no API calls)
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: |
+          python -m ctxfrontier run "configs/${CONFIG}.toml" --backend replay --cache .cache/ctxfrontier --out analysis/replay
+          python scripts/coverage.py "analysis/replay/${CONFIG}"
+      - name: Report and hypotheses from replayed results
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: |
+          python -m ctxfrontier report "analysis/replay/${CONFIG}" --out analysis/report
+          cat analysis/report/report.md
+      - name: Upload analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-${{ inputs.config }}-${{ github.run_id }}
+          path: analysis/

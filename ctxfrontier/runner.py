@@ -203,7 +203,7 @@ class Runner:
                 out[k] = hit
             else:
                 todo[k] = req
-        if not todo:
+        if not todo or self.cfg.backend == "replay":   # replay: cached responses only, never send
             return out
         ub_by_key = {k: self._ub(r, use_batch) for k, r in todo.items()}
         ub = sum(ub_by_key.values())
@@ -269,7 +269,8 @@ class Runner:
 
     def _feed(self, ep: Episode, req: Request, resp: Response | None) -> None:
         if resp is None:
-            ep.error, ep.done, ep.pending = "call_failed", True, None
+            ep.error = "not_run" if self.cfg.backend == "replay" else "call_failed"
+            ep.done, ep.pending = True, None
             return
         self._log_call(ep, req, resp)
         ep.calls.append(resp)

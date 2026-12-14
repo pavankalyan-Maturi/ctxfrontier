@@ -114,6 +114,19 @@ def cmd_ledger_show(args):
     return 0
 
 
+def cmd_token_audit(args):
+    """Estimated vs actual tokens from the response cache. Makes no API call."""
+    from .tokenstats import analyze, to_markdown
+    a = analyze(args.config, args.cache)
+    md = to_markdown(a)
+    print(md)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(md)
+        Path(args.out).with_suffix(".json").write_text(json.dumps(a, indent=1))
+    return 0
+
+
 def cmd_resume_batches(args):
     """Collect results of already-submitted batches. Never submits a batch."""
     import time
@@ -186,7 +199,7 @@ def main(argv=None):
         s.add_argument("config")
         s.add_argument("--workloads", default="all", help="comma list, e.g. w1_tabular,w3_multihop")
         s.add_argument("--budget", type=float, help=f"auto-stop in USD (clamped to {AUTO_STOP})")
-        s.add_argument("--backend", choices=["mock", "anthropic"])
+        s.add_argument("--backend", choices=["mock", "anthropic", "replay"])
         s.add_argument("--out")
         s.add_argument("--cache")
         if name == "run":
@@ -204,6 +217,10 @@ def main(argv=None):
     s.add_argument("--prior-spend", default="")
     s = sub.add_parser("ledger-show")
     s.add_argument("--cache", default=".cache/ctxfrontier")
+    s = sub.add_parser("token-audit")
+    s.add_argument("config")
+    s.add_argument("--cache", default=".cache/ctxfrontier")
+    s.add_argument("--out")
     s = sub.add_parser("resume-batches")
     s.add_argument("--ids", required=True, help="comma list of msgbatch_... IDs")
     s.add_argument("--cache", default=".cache/ctxfrontier")
@@ -213,7 +230,7 @@ def main(argv=None):
                         format="%(asctime)s %(levelname)s %(message)s")
     return {"plan": cmd_plan, "run": cmd_run, "report": cmd_report, "smoke": cmd_smoke,
             "ledger-guard": cmd_ledger_guard, "ledger-show": cmd_ledger_show,
-            "resume-batches": cmd_resume_batches}[args.cmd](args)
+            "resume-batches": cmd_resume_batches, "token-audit": cmd_token_audit}[args.cmd](args)
 
 
 if __name__ == "__main__":
