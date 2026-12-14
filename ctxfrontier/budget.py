@@ -79,16 +79,25 @@ class CostTracker:
                 self.by_phase[phase] = self.by_phase.get(phase, 0.0) + cost
             self._append({"phase": phase, "cost": cost, "note": note, **extra})
 
-    def settle(self, upper_bound: float, actual: float, phase: str, note: str = "") -> None:
+    def check_hard_cap(self) -> None:
+        if self.spent > self.hard_cap:
+            raise BudgetExceeded(f"HARD CAP breached: ${self.spent:.4f}")
+
+    def remaining(self) -> float:
+        with self._lock:
+            return self.stop_at - self.spent - self.reserved
+
+    def settle(self, upper_bound: float, actual: float, phase: str, note: str = "",
+               check_cap: bool = True) -> None:
         with self._lock:
             self.reserved = max(0.0, self.reserved - upper_bound)
             self.spent += actual                    # counted in memory even if the write below fails
             self.by_phase[phase] = self.by_phase.get(phase, 0.0) + actual
             if actual > 0:
                 self._append({"phase": phase, "cost": actual, "note": note})   # raises LedgerWriteError
-            if self.spent > self.hard_cap:          # should be impossible given reserve()
-                raise BudgetExceeded(f"HARD CAP breached: ${self.spent:.4f}")
         log.info("spend +$%.5f -> running total $%.4f (phase %s)", actual, self.spent, phase)
+        if check_cap:                               # callers that must persist more state first pass False
+            self.check_hard_cap()
 
     def release(self, upper_bound: float) -> None:
         with self._lock:

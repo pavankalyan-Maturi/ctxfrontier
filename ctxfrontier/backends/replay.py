@@ -19,5 +19,8 @@ class ReplayBackend:
     def complete(self, req: Request, model: str, profile: dict[str, Any]) -> Response:
         raise RuntimeError("replay backend never calls a model")
 
+    def count_tokens(self, req: Request, model: str, profile: dict[str, Any]) -> int:
+        raise RuntimeError("replay backend never calls a model")
+
     def batch(self, reqs, model, profile, **_: Any) -> dict[str, Response]:
         raise RuntimeError("replay backend never calls a model")

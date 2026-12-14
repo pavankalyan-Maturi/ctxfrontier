@@ -1,0 +1,80 @@
+name: plan with exact token counts (free, no generation)
+run-name: "exact plan ${{ inputs.config }} ${{ inputs.workloads }} ${{ inputs.cells }}"
+# Manual only. Prices the remaining work of a config from the free count_tokens
+# endpoint. Episodes are first replayed through cached answers (free); the next
+# unanswered request of each is counted exactly. The backend is built in
+# count-only mode: generation and batch submission raise. Token counts are saved
+# to the cache so later runs do not count again. The spend ledger is not changed.
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        type: choice
+        options: [main_haiku, latency_haiku, check_sonnet]
+        default: main_haiku
+      workloads:
+        description: "'all' or a comma list"
+        type: string
+        default: all
+      cells:
+        description: "optional: strategy@size[@output_mode], comma list"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: ctxfrontier-spend      # shares the cache with the paid workflows
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore response cache, ledger and token counts
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ctxfrontier-
+      - name: Validate inputs
+        env:
+          WORKLOADS: ${{ inputs.workloads }}
+          CELLS: ${{ inputs.cells }}
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          w = os.environ["WORKLOADS"].strip()
+          ok = {"all", "w1_tabular", "w2_support", "w3_multihop", "w4_agent", "w5_handoff"}
+          if not all(x in ok for x in w.split(",")):
+              sys.exit(f"unknown workload in {w!r}")
+          c = os.environ["CELLS"].strip()
+          if c and not re.fullmatch(r"[A-Za-z0-9_:.@,]+", c):
+              sys.exit("cells must look like schema@2000,full:csv@50@ids")
+          PY
+      - name: Exact plan (count_tokens only)
+        env:
+          BENCH_ANTHROPIC_KEY: ${{ secrets.BENCH_ANTHROPIC_KEY }}
+          CONFIG: ${{ inputs.config }}
+          WORKLOADS: ${{ inputs.workloads }}
+          CELLS: ${{ inputs.cells }}
+        run: |
+          set -o pipefail
+          args=()
+          if [ -n "$CELLS" ]; then args+=(--cells "$CELLS"); fi
+          python -m ctxfrontier plan "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --backend anthropic \
+            --count-tokens "${args[@]}" 2>&1 | tee plan.json
+      - name: Save token counts
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Spend ledger (unchanged by this workflow)
+        if: always()
+        run: python -m ctxfrontier ledger-show --cache .cache/ctxfrontier

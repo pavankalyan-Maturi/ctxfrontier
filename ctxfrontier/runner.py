@@ -25,17 +25,20 @@ from typing import Any
 from .backends import make_backend
 from .batches import BatchPending, BatchRegistry
 from .budget import BudgetExceeded, CostTracker
-from .cache import DiskCache
+from .cache import DiskCache, TokenCounts
 from .pricing import cost_usd, upper_bound_cost
 from .store import extract_answer
 from .strategies import supports
-from .types import Item, Outcome, Request, Response
+from .types import Item, Outcome, Request, Response, Usage
 from .workloads import make_workload
 
 log = logging.getLogger("ctxfrontier")
-MAX_PROMPT_TOKENS = 100_000
+MAX_PROMPT_TOKENS = 100_000   # approx-token guard used only by planning before counts exist
+MAX_ACTUAL_TOKENS = 95_000    # refuse any prompt whose count_tokens result is above this
+CHUNK_USD = 0.25              # max cost (exact input + max output) of one submission
 EST_OUTPUT_FRACTION = 0.5     # planning assumes half of max_tokens is used
-INPUT_SAFETY = 1.3            # approx tokenizer -> real tokenizer margin for reservations
+INPUT_SAFETY = 1.3            # approx tokenizer -> real tokenizer margin (planning without counts)
+LATER_ROUND_SAFETY = 2.5      # chars/3 -> real tokens for prompts not yet countable (set from the token audit)
 
 
 @dataclass
@@ -106,39 +109,99 @@ def build_episodes(cfg: RunConfig, workloads: set[str] | None = None) -> list[Ep
     return eps
 
 
-def estimate(cfg: RunConfig, episodes: list[Episode]) -> dict[str, Any]:
+def resume_from_cache(cfg: RunConfig, ep: Episode, disk: DiskCache):
+    """Replay an episode through cached responses (free). Returns (generator, first
+    uncached request), or (None, None) if the episode already finished."""
+    gen = make_workload(ep.item.workload).episode(ep.item, ep.strategy)
+    try:
+        req = next(gen)
+        while True:
+            req.meta["repeat"] = ep.repeat
+            hit = disk.get(req.cache_key(cfg.model, cfg.profile, ep.repeat, cfg.mode))
+            if hit is None:
+                return gen, req
+            req = gen.send(hit)
+    except StopIteration:
+        return None, None
+
+
+def estimate(cfg: RunConfig, episodes: list[Episode], counter=None, disk: DiskCache | None = None) -> dict[str, Any]:
     """Dry-run every episode on the mock backend to count calls and tokens, then
-    price them with the target model. Multi-round strategies are estimated with
-    the idealised mock's behaviour, so treat the figure as an estimate."""
+    price them with the target model.
+
+    With `counter(episode, request) -> int` (exact count_tokens, free), the FIRST
+    request of each episode is priced from its exact token count and refused if
+    over MAX_ACTUAL_TOKENS. Later requests depend on the model's answers, so they
+    are estimated with chars/3 x LATER_ROUND_SAFETY; treat that part as an estimate."""
     from .backends.mock import MockBackend
     mock = MockBackend(noise=0.0)
     batch = cfg.mode == "quality"
     per = []
     for ep in episodes:
-        gen = make_workload(ep.item.workload).episode(ep.item, ep.strategy)
-        calls, ub, est, too_long = 0, 0.0, 0.0, False
+        calls, ub, est, too_long, exact = 0, 0.0, 0.0, False, 0.0
+        if disk is not None:        # continue from what is already answered (cache), at no cost
+            gen, req = resume_from_cache(cfg, ep, disk)
+            if gen is None:
+                per.append({"calls": 0, "upper": 0.0, "est": 0.0, "too_long": False, "first_exact": 0.0,
+                            "finished": True})
+                continue
+        else:
+            gen = make_workload(ep.item.workload).episode(ep.item, ep.strategy)
+            req = None
         try:
-            req = next(gen)
+            if req is None:
+                req = next(gen)
             while True:
                 n_in = req.approx_input_tokens()
-                too_long |= n_in > MAX_PROMPT_TOKENS
+                if calls == 0 and counter is not None:
+                    n = counter(ep, req)          # None: already answered and cached -> costs nothing
+                    if n is not None:
+                        too_long |= n > MAX_ACTUAL_TOKENS
+                        exact = exact_cost(cfg.model, req, n, batch)
+                        ub += exact
+                        est += upper_bound_cost(cfg.model, n, int(req.max_tokens * EST_OUTPUT_FRACTION), batch,
+                                                req.cache_system)
+                else:
+                    too_long |= n_in > MAX_PROMPT_TOKENS
+                    n_up = int(n_in * (LATER_ROUND_SAFETY if counter is not None else INPUT_SAFETY))
+                    ub += upper_bound_cost(cfg.model, n_up, req.max_tokens, batch, req.cache_system)
+                    est += upper_bound_cost(cfg.model, n_up, int(req.max_tokens * EST_OUTPUT_FRACTION), batch,
+                                            req.cache_system)
                 calls += 1
-                ub += upper_bound_cost(cfg.model, int(n_in * INPUT_SAFETY), req.max_tokens, batch, req.cache_system)
-                est += upper_bound_cost(cfg.model, n_in, int(req.max_tokens * EST_OUTPUT_FRACTION), batch,
-                                        req.cache_system)
                 req = gen.send(mock.complete(req, "mock-model", {}))
         except StopIteration:
             pass
-        per.append({"calls": calls, "upper": ub, "est": est, "too_long": too_long})
-    return {"episodes": len(episodes), "calls": sum(p["calls"] for p in per),
+        per.append({"calls": calls, "upper": ub, "est": est, "too_long": too_long, "first_exact": exact,
+                    "finished": False})
+    return {"episodes": len(episodes), "already_finished": sum(p["finished"] for p in per),
+            "calls": sum(p["calls"] for p in per),
             "est_usd": sum(p["est"] for p in per), "upper_usd": sum(p["upper"] for p in per),
+            "next_request_exact_upper_usd": sum(p["first_exact"] for p in per),
+            "cells": _cells(episodes, per),
             "too_long": sum(p["too_long"] for p in per), "per": per}
 
 
-def trim_to_budget(cfg: RunConfig, episodes: list[Episode], budget: float) -> tuple[list[Episode], dict]:
+def _cells(episodes: list[Episode], per: list[dict]) -> list[dict]:
+    acc: dict[tuple, dict] = {}
+    for e, p in zip(episodes, per):
+        k = (e.item.workload, e.strategy, e.item.params.get("size"), e.item.params.get("output_mode", ""))
+        c = acc.setdefault(k, {"cell": "@".join(map(str, (k[1], k[2]) + ((k[3],) if k[3] else ()))),
+                               "workload": k[0], "episodes": 0, "finished": 0, "over_cap": 0,
+                               "calls": 0, "upper_usd": 0.0, "est_usd": 0.0})
+        c["episodes"] += 1
+        c["finished"] += p["finished"]
+        c["over_cap"] += p["too_long"]
+        c["calls"] += p["calls"]
+        c["upper_usd"] = round(c["upper_usd"] + p["upper"], 6)
+        c["est_usd"] = round(c["est_usd"] + p["est"], 6)
+    return [acc[k] for k in sorted(acc, key=lambda k: tuple(map(str, k)))]
+
+
+def trim_to_budget(cfg: RunConfig, episodes: list[Episode], budget: float,
+                   counter=None, disk: DiskCache | None = None) -> tuple[list[Episode], dict]:
     """Drop the highest-index items of each (workload, size) cell, round-robin,
     until the PESSIMISTIC estimate fits the budget. Also drops over-long prompts."""
-    plan = estimate(cfg, episodes)
+    plan = estimate(cfg, episodes, counter, disk)
     keep = [(e, p) for e, p in zip(episodes, plan["per"]) if not p["too_long"]]
     def upper(xs): return sum(p["upper"] for _, p in xs)
     while keep and upper(keep) > budget:
@@ -152,7 +215,7 @@ def trim_to_budget(cfg: RunConfig, episodes: list[Episode], budget: float) -> tu
         victim = ids[-1]
         keep = [(e, p) for e, p in keep if e.item.item_id != victim]
     trimmed = [e for e, _ in keep]
-    info = estimate(cfg, trimmed)
+    info = estimate(cfg, trimmed, counter, disk)
     info["dropped_episodes"] = len(episodes) - len(trimmed)
     info.pop("per")
     return trimmed, info
@@ -167,6 +230,8 @@ class Runner:
         cache_root = Path(cfg.cache_dir)
         self.cache = DiskCache(cache_root / "responses")
         self.tracker = CostTracker(cfg.stop_at, cfg.hard_cap, ledger=cache_root / f"ledger-{cfg.backend}.jsonl")
+        self.counts = TokenCounts(cache_root / "token_counts" / cfg.model)
+        self.refused: dict[str, int] = {}
         self.registry = BatchRegistry(cache_root / f"batches-{cfg.backend}.jsonl", tracker=self.tracker)
         self.deadline = time.monotonic() + batch_deadline_min * 60 if batch_deadline_min else None
         self.backend = make_backend(cfg.backend)
@@ -189,13 +254,29 @@ class Runner:
         return upper_bound_cost(self.cfg.model, int(req.approx_input_tokens() * INPUT_SAFETY), req.max_tokens,
                                 batch, req.cache_system)
 
+    def _count(self, key: str, req: Request) -> int:
+        """Exact input tokens (count_tokens; free), cached per request key."""
+        n = self.counts.get(key)
+        if n is None:
+            n = self.backend.count_tokens(req, self.cfg.model, self.cfg.profile)
+            self.counts.put(key, n)
+        return n
+
+    def _exact_cost(self, req: Request, n_in: int, batch: bool) -> float:
+        """Cost bound with EXACT input tokens: only output is bounded (by max_tokens).
+        A cached system prompt is priced as a cache write, its most expensive case."""
+        return exact_cost(self.cfg.model, req, n_in, batch)
+
     def _send(self, eps_reqs: list[tuple[Episode, Request]], use_batch: bool) -> dict[str, Response]:
-        """Send unique uncached requests; returns key -> Response (cached ones included)."""
+        """Send unique uncached requests; returns key -> Response (cached ones included).
+
+        Every uncached request is counted with count_tokens first. Prompts over
+        MAX_ACTUAL_TOKENS are refused. The rest are split into chunks of at most
+        CHUNK_USD (exact input cost + max output cost); a chunk is refused, and the
+        run stops, if it costs more than the budget that is left."""
         out: dict[str, Response] = {}
         todo: dict[str, Request] = {}
         for ep, req in eps_reqs:
-            if req.approx_input_tokens() > MAX_PROMPT_TOKENS:
-                continue
             req.meta["repeat"] = ep.repeat
             k = self._key(ep, req)
             hit = self.cache.get(k)
@@ -205,46 +286,91 @@ class Runner:
                 todo[k] = req
         if not todo or self.cfg.backend == "replay":   # replay: cached responses only, never send
             return out
-        ub_by_key = {k: self._ub(r, use_batch) for k, r in todo.items()}
-        ub = sum(ub_by_key.values())
+        cost: dict[str, float] = {}
+        for k, r in list(todo.items()):
+            n = self._count(k, r)
+            if n > MAX_ACTUAL_TOKENS:
+                self.refused[k] = n
+                del todo[k]
+                log.warning("refused: prompt has %d input tokens (> %d)", n, MAX_ACTUAL_TOKENS)
+            else:
+                cost[k] = self._exact_cost(r, n, use_batch)
         phase = f"{self.cfg.name}:{self.cfg.mode}"
-        self.tracker.reserve(ub)               # raises BudgetExceeded -> caller stops cleanly
-        settled_ub = 0.0
+        chunks: list[list[str]] = []
+        cur, cur_cost = [], 0.0
+        for k in todo:
+            if cur and (cur_cost + cost[k] > CHUNK_USD or len(cur) >= 5000):
+                chunks.append(cur)
+                cur, cur_cost = [], 0.0
+            cur.append(k)
+            cur_cost += cost[k]
+        if cur:
+            chunks.append(cur)
 
-        def on_chunk(batch_id: str, keys: list[str], res: dict[str, Response]) -> None:
-            # Cache first so a paid result is never paid for again, then write the cost.
-            nonlocal settled_ub
+        def settle(batch_id: str, keys: list[str], res: dict[str, Response], reserved: float) -> None:
+            # Cache first so a paid result is never paid for twice; then ledger, then
+            # registry; only then may the hard-cap check fire.
             for k, r in res.items():
                 self.cache.put(k, r)
-            cub = sum(ub_by_key.get(k, 0.0) for k in keys)
-            settled_ub += cub
-            if self.registry.is_settled(batch_id):     # already counted (e.g. by the resume workflow)
-                self.tracker.release(cub)
-                return
+                out[k] = r
             actual = sum(r.cost_usd for r in res.values())
-            self.tracker.settle(cub, actual, phase=phase,      # raises LedgerWriteError -> run aborts
-                                note=f"batch {batch_id}: {len(res)}/{len(keys)} ok")
-            if self.cfg.backend != "mock":
+            if batch_id and self.registry.is_settled(batch_id):
+                self.tracker.release(reserved)
+                return
+            self.tracker.settle(reserved, actual, phase=phase, check_cap=False,
+                                note=f"{batch_id or 'sync'}: {len(res)}/{len(keys)} ok")
+            if batch_id:
                 self.registry.record_settled(batch_id, actual)
+            self.tracker.check_hard_cap()
 
         try:
             if use_batch:
-                res = self.backend.batch(todo, self.cfg.model, self.cfg.profile, registry=self.registry
-                                         if self.cfg.backend != "mock" else None, phase=phase,
-                                         on_chunk=on_chunk, deadline=self.deadline)
+                submitted: list[tuple[str, list[str], float]] = []
+                for chunk in chunks:
+                    reuse = self.registry.covering(chunk)
+                    covered: set[str] = set()
+                    for bid in reuse:                   # never re-submit: collect the existing batch(es)
+                        rec = self.registry.get(bid)
+                        covered.update(rec["keys"])
+                        if any(b == bid for b, _, _ in submitted):
+                            continue
+                        print(f"BATCH_REUSED {bid} (collecting, not re-submitting)", flush=True)
+                        submitted.append((bid, rec["keys"], 0.0))
+                    chunk = [k for k in chunk if k not in covered]
+                    if not chunk:
+                        continue
+                    cc = sum(cost[k] for k in chunk)
+                    try:
+                        self.tracker.reserve(cc)    # refuses if the chunk costs more than what is left
+                    except BudgetExceeded as e:     # stop submitting, but still collect what was sent
+                        self.stopped = str(e)
+                        log.warning("%s", e)
+                        break
+                    try:
+                        bid = self.backend.submit({k: todo[k] for k in chunk}, self.cfg.model, self.cfg.profile,
+                                                  registry=self.registry, phase=phase)
+                    except Exception:
+                        self.tracker.release(cc)
+                        raise
+                    submitted.append((bid, chunk, cc))
+                for bid, keys, cc in submitted:
+                    try:
+                        res = self.backend.collect(bid, keys, self.cfg.model, self.deadline)
+                    except Exception:
+                        self.tracker.release(cc)
+                        raise
+                    settle(bid, keys, res, cc)
             else:
-                with ThreadPoolExecutor(max(1, self.cfg.concurrency)) as pool:
-                    futs = {k: pool.submit(self._complete_safe, r) for k, r in todo.items()}
-                    res = {k: r for k, r in ((k, f.result()) for k, f in futs.items()) if r is not None}
-                for k, r in res.items():
-                    self.cache.put(k, r)
-                actual = sum(r.cost_usd for r in res.values())
-                settled_ub = ub
-                self.tracker.settle(ub, actual, phase=phase,   # raises LedgerWriteError -> run aborts
-                                    note=f"{len(res)}/{len(todo)} ok, batch=False")
-        finally:
-            self.tracker.release(max(0.0, ub - settled_ub))
-        out.update(res)
+                for chunk in chunks:
+                    cc = sum(cost[k] for k in chunk)
+                    self.tracker.reserve(cc)
+                    with ThreadPoolExecutor(max(1, self.cfg.concurrency)) as pool:
+                        futs = {k: pool.submit(self._complete_safe, todo[k]) for k in chunk}
+                        res = {k: r for k, r in ((k, f.result()) for k, f in futs.items()) if r is not None}
+                    settle("", chunk, res, cc)
+        except BudgetExceeded as e:                 # stop cleanly; keep what was already answered
+            self.stopped = str(e)
+            log.warning("%s", e)
         return out
 
     def _complete_safe(self, req: Request) -> Response | None:
@@ -269,7 +395,9 @@ class Runner:
 
     def _feed(self, ep: Episode, req: Request, resp: Response | None) -> None:
         if resp is None:
-            ep.error = "not_run" if self.cfg.backend == "replay" else "call_failed"
+            k = self._key(ep, req)
+            ep.error = ("not_run" if self.cfg.backend == "replay" else "prompt_over_95k" if k in self.refused
+                        else "budget_stop" if self.stopped else "call_failed")
             ep.done, ep.pending = True, None
             return
         self._log_call(ep, req, resp)
@@ -308,6 +436,11 @@ class Runner:
                 break
             for ep, req in pairs:
                 self._feed(ep, req, res.get(self._key(ep, req)))
+            if self.stopped:
+                for ep in episodes:
+                    if not ep.done:
+                        ep.error, ep.done, ep.pending = "budget_stop", True, None
+                break
             rnd += 1
 
     def run_latency(self, episodes: list[Episode]) -> None:
@@ -325,6 +458,8 @@ class Runner:
                     ep.error, ep.done = "budget_stop", True
                     break
                 self._feed(ep, req, res.get(self._key(ep, req)))
+                if self.stopped and not ep.done:
+                    ep.error, ep.done = "budget_stop", True
 
     def run(self, episodes: list[Episode]) -> list[Outcome]:
         t0 = time.time()
@@ -347,6 +482,16 @@ class Runner:
         (self.out / "run_meta.json").write_text(json.dumps(meta, indent=2))
         self.calls_log.close()
         return outcomes
+
+
+def exact_cost(model: str, req: Request, n_in: int, batch: bool) -> float:
+    """Exact input tokens priced at their most expensive case (a cache write when the
+    system prompt is cached) plus every max_tokens output token."""
+    if req.cache_system:
+        u = Usage(cache_creation_input_tokens=n_in, output_tokens=req.max_tokens)
+    else:
+        u = Usage(input_tokens=n_in, output_tokens=req.max_tokens)
+    return cost_usd(model, u, batch)
 
 
 def outcome_record(o: Outcome, gold: Any) -> dict[str, Any]:

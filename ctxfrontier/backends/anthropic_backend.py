@@ -55,11 +55,17 @@ def _text(msg: Any) -> str:
 class AnthropicBackend:
     name = "anthropic"
 
-    def __init__(self, poll_s: float = 30.0, **_: Any):
+    def __init__(self, poll_s: float = 30.0, count_only: bool = False, **_: Any):
         self.client = _client()
         self.poll_s = poll_s
+        self.count_only = count_only     # planning: only the free count_tokens endpoint is allowed
+
+    def _paid(self) -> None:
+        if getattr(self, "count_only", False):
+            raise RuntimeError("count-only backend: generation and batch submission are disabled")
 
     def complete(self, req: Request, model: str, profile: dict[str, Any]) -> Response:
+        self._paid()
         if req.approx_input_tokens() > MAX_PROMPT_TOKENS:
             raise ValueError("prompt over 100K-token cap")
         params = build_params(req, model, profile)
@@ -75,6 +81,25 @@ class AnthropicBackend:
         return Response(text=_text(msg), usage=u, model=model, stop_reason=msg.stop_reason or "",
                         ttft_s=ttft if ttft is not None else total, total_s=total,
                         cost_usd=cost_usd(model, u), backend="anthropic")
+
+    def count_tokens(self, req: Request, model: str, profile: dict[str, Any]) -> int:
+        """Exact input tokens from the free count_tokens endpoint (no generation)."""
+        p = build_params(req, model, profile)
+        kw = {"model": model, "system": p["system"], "messages": p["messages"]}
+        return int(self.client.messages.count_tokens(**kw).input_tokens)
+
+    def submit(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
+               registry=None, phase: str = "") -> str:
+        """Create ONE batch for `reqs` and persist its ID before returning."""
+        self._paid()
+        if len(reqs) > 5000:
+            raise ValueError("a batch chunk holds at most 5000 requests")
+        b = self.client.messages.batches.create(requests=[
+            {"custom_id": k[:64], "params": build_params(r, model, profile)} for k, r in reqs.items()])
+        print(f"BATCH_SUBMITTED {b.id} n={len(reqs)} model={model} phase={phase}", flush=True)
+        if registry is not None:
+            registry.record_submitted(b.id, model, phase, list(reqs))   # raises LedgerWriteError
+        return b.id
 
     # -- Message Batches ---------------------------------------------------------
     def _wait(self, batch_id: str, deadline: float | None) -> None:
@@ -122,6 +147,7 @@ class AnthropicBackend:
         and the ledger immediately after creation. `on_chunk(batch_id, keys,
         results)` is called as each batch completes so the caller can cache and
         settle it before the next one."""
+        self._paid()
         out: dict[str, Response] = {}
         remaining = list(reqs)
         for k in remaining:

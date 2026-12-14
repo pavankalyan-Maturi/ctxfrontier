@@ -99,10 +99,11 @@ jobs:
           BUDGET: ${{ inputs.budget }}
         run: |
           set -o pipefail   # without it, tee hides a failed or aborted run
+          # --count-tokens: trim the plan with exact token counts (free endpoint) before sending.
           # Stop waiting on batches after 320 min so the cache, ledger and batch IDs are
           # saved before the 350-min job timeout; pending batches go to resume_batches.
           python -m ctxfrontier -v run "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" \
-            --backend anthropic --out .cache/ctxfrontier/results --batch-deadline-min 320 2>&1 | tee run.log
+            --backend anthropic --out .cache/ctxfrontier/results --batch-deadline-min 320 --count-tokens 2>&1 | tee run.log
       - name: Save response cache, spend ledger and results
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/cache/save@v4

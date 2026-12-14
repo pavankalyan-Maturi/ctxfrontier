@@ -14,6 +14,7 @@ Latency: TTFT = 0.30 s + 20 us/input token, decode = 150 tok/s, +/-10% seeded ji
 from __future__ import annotations
 
 import hashlib
+import uuid
 import random
 from typing import Any
 
@@ -24,9 +25,12 @@ from ..types import Request, Response, Usage, approx_tokens
 class MockBackend:
     name = "mock"
 
-    def __init__(self, noise: float = 0.05, **_: Any):
+    def __init__(self, noise: float = 0.05, token_scale: float = 1.0, **_: Any):
         self.noise = noise
+        self.token_scale = token_scale   # >1 simulates a real tokenizer denser than chars/3
         self.calls = 0
+        self.counts = 0                  # count_tokens calls (free)
+        self.submitted: dict[str, dict[str, Response]] = {}
         self._warm: set[str] = set()     # simulated prompt-cache prefixes
 
     def _answer(self, req: Request, rng: random.Random) -> str:
@@ -42,10 +46,10 @@ class MockBackend:
         return str(gold)
 
     def _usage(self, req: Request, text: str) -> Usage:
-        n_in = req.approx_input_tokens()
-        u = Usage(output_tokens=approx_tokens(text))
+        n_in = int(req.approx_input_tokens() * self.token_scale)
+        u = Usage(output_tokens=min(approx_tokens(text), req.max_tokens))
         if req.cache_system:
-            n_sys = approx_tokens(req.system)
+            n_sys = int(approx_tokens(req.system) * self.token_scale)
             h = hashlib.sha256(req.system.encode()).hexdigest()
             if h in self._warm:
                 u.cache_read_input_tokens = n_sys
@@ -72,6 +76,21 @@ class MockBackend:
         total = ttft + (u.output_tokens / 150.0) * jit()
         return Response(text=text, usage=u, model=model, ttft_s=ttft, total_s=total,
                         cost_usd=cost_usd("mock-model", u), backend="mock")
+
+    def count_tokens(self, req: Request, model: str, profile: dict[str, Any]) -> int:
+        self.counts += 1
+        return int(req.approx_input_tokens() * self.token_scale)
+
+    def submit(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
+               registry=None, phase: str = "", **_: Any) -> str:
+        bid = f"mockbatch_{uuid.uuid4().hex[:12]}"
+        self.submitted[bid] = self.batch(reqs, model, profile)
+        if registry is not None:
+            registry.record_submitted(bid, model, phase, list(reqs))
+        return bid
+
+    def collect(self, batch_id: str, keys: list[str], model: str, deadline: float | None = None):
+        return dict(self.submitted[batch_id])
 
     def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
               on_chunk=None, **_: Any) -> dict[str, Response]:

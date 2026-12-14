@@ -162,3 +162,22 @@ def test_paid_workflows_are_dispatch_only_with_unique_cache_keys(name):
     assert "key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}" in wf
     assert "prior_spend_usd" in wf and "ledger-guard" in wf and "ledger-show" in wf
     assert "group: ctxfrontier-spend" in wf
+
+
+def test_plan_workflow_is_count_only():
+    wf = (ROOT / ".github" / "workflows" / "plan_exact.yml").read_text()
+    on = wf.split("\non:", 1)[1].split("\npermissions:", 1)[0]
+    assert "workflow_dispatch" in on and "\n  push" not in on and "pull_request" not in wf
+    assert "ctxfrontier plan" in wf and "--count-tokens" in wf
+    for paid in ("ctxfrontier run", "ctxfrontier -v run", "ctxfrontier smoke", "resume-batches"):
+        assert paid not in wf
+
+
+def test_count_only_backend_refuses_generation():
+    from ctxfrontier.backends.anthropic_backend import AnthropicBackend
+    be = AnthropicBackend.__new__(AnthropicBackend)
+    be.count_only = True
+    with pytest.raises(RuntimeError, match="count-only"):
+        be.complete(Request(system="s", messages=[{"role": "user", "content": "x"}]), "claude-haiku-5-5", {})
+    with pytest.raises(RuntimeError, match="count-only"):
+        be.submit({}, "claude-haiku-5-5", {})

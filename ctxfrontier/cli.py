@@ -22,15 +22,67 @@ def _cfg(args):
     return cfg
 
 
+def _counter(cfg, args):
+    """count_tokens-backed counter (free endpoint, never generates). Requests whose
+    response is already cached count as 0 tokens: they will not be sent again."""
+    if not getattr(args, "count_tokens", False):
+        return None
+    from .backends import make_backend
+    from .cache import DiskCache, TokenCounts
+    be = make_backend(cfg.backend, **({"count_only": True} if cfg.backend == "anthropic" else {}))
+    root = Path(cfg.cache_dir)
+    counts, disk = TokenCounts(root / "token_counts" / cfg.model), DiskCache(root / "responses")
+    stats = {"counted": 0, "from_cache": 0, "already_answered": 0}
+
+    memo: dict[str, int | None] = {}
+
+    def count(ep, req):
+        req.meta["repeat"] = ep.repeat
+        k = req.cache_key(cfg.model, cfg.profile, ep.repeat, cfg.mode)
+        if k in memo:
+            return memo[k]
+        if disk.get(k) is not None:
+            stats["already_answered"] += 1
+            memo[k] = None                       # already paid for: will not be sent again
+            return None
+        n = counts.get(k)
+        if n is None:
+            n = be.count_tokens(req, cfg.model, cfg.profile)
+            counts.put(k, n)
+            stats["counted"] += 1
+        else:
+            stats["from_cache"] += 1
+        memo[k] = n
+        return n
+    count.stats = stats
+    return count
+
+
 def _episodes(cfg, args):
     from .runner import build_episodes, trim_to_budget
     wls = set(args.workloads.split(",")) if args.workloads and args.workloads != "all" else None
     eps = build_episodes(cfg, wls)
+    if getattr(args, "cells", None):
+        want = [c.split("@") for c in args.cells.split(",")]          # strategy@size[@output_mode]
+        def ok(e):
+            p = e.item.params
+            return any(e.strategy == w[0] and str(p.get("size")) == w[1]
+                       and (len(w) < 3 or p.get("output_mode") == w[2]) for w in want)
+        eps = [e for e in eps if ok(e)]
     from .budget import CostTracker
     spent = CostTracker(cfg.stop_at, cfg.hard_cap, Path(cfg.cache_dir) / f"ledger-{cfg.backend}.jsonl").spent
     room = max(0.0, cfg.stop_at - spent)
-    eps, info = trim_to_budget(cfg, eps, room)
+    counter = _counter(cfg, args)
+    disk = None
+    if counter is not None:
+        from .cache import DiskCache
+        disk = DiskCache(Path(cfg.cache_dir) / "responses")
+    eps, info = trim_to_budget(cfg, eps, room, counter, disk)
     info.update({"already_spent_usd": round(spent, 4), "room_usd": round(room, 4), "stop_at": cfg.stop_at})
+    if counter is not None:
+        info["token_counts"] = counter.stats
+        info["note"] = ("episodes are replayed through cached answers for free; the next unanswered request of each is priced from exact count_tokens; "
+                        "later rounds depend on model answers and are estimated at chars/3 x LATER_ROUND_SAFETY")
     return eps, info
 
 
@@ -202,6 +254,9 @@ def main(argv=None):
         s.add_argument("--backend", choices=["mock", "anthropic", "replay"])
         s.add_argument("--out")
         s.add_argument("--cache")
+        s.add_argument("--count-tokens", action="store_true",
+                       help="price first-round prompts with the free count_tokens endpoint")
+        s.add_argument("--cells", help="only these cells: strategy@size[@output_mode], comma list")
         if name == "run":
             s.add_argument("--dry-run", action="store_true")
             s.add_argument("--batch-deadline-min", type=float,

@@ -51,6 +51,10 @@ jobs:
         run: |
           python -m ctxfrontier report "analysis/replay/${CONFIG}" --out analysis/report
           cat analysis/report/report.md
+      - name: Hypotheses on distinct prompts only (duplicate items collapsed)
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: python scripts/dedupe_hypotheses.py "configs/${CONFIG}.toml" "analysis/replay/${CONFIG}"
       - name: Upload analysis
         if: always()
         uses: actions/upload-artifact@v4
