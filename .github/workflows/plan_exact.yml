@@ -68,7 +68,7 @@ jobs:
           args=()
           if [ -n "$CELLS" ]; then args+=(--cells "$CELLS"); fi
           python -m ctxfrontier plan "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --backend anthropic \
-            --count-tokens "${args[@]}" 2>&1 | tee plan.json
+            --count-tokens --ignore-spent "${args[@]}" 2>&1 | tee plan.json
       - name: Save token counts
         if: always()
         uses: actions/cache/save@v4

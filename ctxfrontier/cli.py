@@ -72,13 +72,15 @@ def _episodes(cfg, args):
     from .budget import CostTracker
     spent = CostTracker(cfg.stop_at, cfg.hard_cap, Path(cfg.cache_dir) / f"ledger-{cfg.backend}.jsonl").spent
     room = max(0.0, cfg.stop_at - spent)
+    if getattr(args, "ignore_spent", False):          # plan only: show the full cost, trim nothing
+        room = float("inf")
     counter = _counter(cfg, args)
     disk = None
     if counter is not None:
         from .cache import DiskCache
         disk = DiskCache(Path(cfg.cache_dir) / "responses")
     eps, info = trim_to_budget(cfg, eps, room, counter, disk)
-    info.update({"already_spent_usd": round(spent, 4), "room_usd": round(room, 4), "stop_at": cfg.stop_at})
+    info.update({"already_spent_usd": round(spent, 4), "room_usd": round(min(room, 1e9), 4), "stop_at": cfg.stop_at})
     if counter is not None:
         info["token_counts"] = counter.stats
         info["note"] = ("episodes are replayed through cached answers for free; the next unanswered request of each is priced from exact count_tokens; "
@@ -257,6 +259,9 @@ def main(argv=None):
         s.add_argument("--count-tokens", action="store_true",
                        help="price first-round prompts with the free count_tokens endpoint")
         s.add_argument("--cells", help="only these cells: strategy@size[@output_mode], comma list")
+        if name == "plan":
+            s.add_argument("--ignore-spent", action="store_true",
+                           help="price everything without trimming to the remaining budget (planning only)")
         if name == "run":
             s.add_argument("--dry-run", action="store_true")
             s.add_argument("--batch-deadline-min", type=float,
