@@ -1,0 +1,21 @@
+# Clean H2 check on Claude Haiku 5.5: raw CSV vs schema card at 800 rows.
+# Added 2026-12-15 after main_haiku showed raw-CSV answers cut off at 400 output
+# tokens (75% at 800 rows). Here both arms get the SAME output cap (2,000, the
+# cap under which the row-restating prose arm was never cut off), 30 distinct
+# questions each (no repeated prompts), lookup/count/sum/argmax.
+# 800 rows keeps every raw-CSV prompt ~45K tokens, well under the 95K refusal cap.
+[run]
+name = "h2_clean_haiku"
+model = "claude-haiku-5-5"
+backend = "anthropic"
+mode = "quality"
+profile = { thinking = { type = "disabled" }, effort = "low" }
+split = "test"
+repeats = 1
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [800]
+n = 30
+strategies = ["full:csv", "schema"]
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"], distinct = true, max_tokens = 2000 }

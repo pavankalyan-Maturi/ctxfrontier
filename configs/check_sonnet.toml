@@ -16,14 +16,14 @@ workload = "w1_tabular"
 sizes = [800]
 n = 10
 strategies = ["full:csv", "schema"]
-kwargs = { kinds = ["lookup", "count", "sum", "argmax"], distinct = true }
+kwargs = { kinds = ["lookup", "count", "sum", "argmax"], distinct = true, max_tokens = 2000 }
 
 [[cell]]
 workload = "w1_tabular"
 sizes = [200]
 n = 8
 strategies = ["full:csv"]
-kwargs = { kinds = ["ids"], output_modes = ["ids", "prose"], distinct = true }
+kwargs = { kinds = ["ids"], output_modes = ["ids", "prose"], distinct = true, max_tokens = 2000 }
 
 [[cell]]
 workload = "w5_handoff"
