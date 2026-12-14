@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .backends import make_backend
+from .batches import BatchPending, BatchRegistry
 from .budget import BudgetExceeded, CostTracker
 from .cache import DiskCache
 from .pricing import cost_usd, upper_bound_cost
@@ -159,13 +160,15 @@ def trim_to_budget(cfg: RunConfig, episodes: list[Episode], budget: float) -> tu
 
 # --------------------------------------------------------------------------- running
 class Runner:
-    def __init__(self, cfg: RunConfig, out: Path | None = None):
+    def __init__(self, cfg: RunConfig, out: Path | None = None, batch_deadline_min: float | None = None):
         self.cfg = cfg
         self.out = Path(out or Path(cfg.out_dir) / cfg.name)
         self.out.mkdir(parents=True, exist_ok=True)
         cache_root = Path(cfg.cache_dir)
         self.cache = DiskCache(cache_root / "responses")
         self.tracker = CostTracker(cfg.stop_at, cfg.hard_cap, ledger=cache_root / f"ledger-{cfg.backend}.jsonl")
+        self.registry = BatchRegistry(cache_root / f"batches-{cfg.backend}.jsonl", tracker=self.tracker)
+        self.deadline = time.monotonic() + batch_deadline_min * 60 if batch_deadline_min else None
         self.backend = make_backend(cfg.backend)
         self.calls_log = (self.out / "calls.jsonl").open("w")
         self.stopped: str | None = None
@@ -202,24 +205,46 @@ class Runner:
                 todo[k] = req
         if not todo:
             return out
-        ub = sum(self._ub(r, use_batch) for r in todo.values())
+        ub_by_key = {k: self._ub(r, use_batch) for k, r in todo.items()}
+        ub = sum(ub_by_key.values())
+        phase = f"{self.cfg.name}:{self.cfg.mode}"
         self.tracker.reserve(ub)               # raises BudgetExceeded -> caller stops cleanly
+        settled_ub = 0.0
+
+        def on_chunk(batch_id: str, keys: list[str], res: dict[str, Response]) -> None:
+            # Cache first so a paid result is never paid for again, then write the cost.
+            nonlocal settled_ub
+            for k, r in res.items():
+                self.cache.put(k, r)
+            cub = sum(ub_by_key.get(k, 0.0) for k in keys)
+            settled_ub += cub
+            if self.registry.is_settled(batch_id):     # already counted (e.g. by the resume workflow)
+                self.tracker.release(cub)
+                return
+            actual = sum(r.cost_usd for r in res.values())
+            self.tracker.settle(cub, actual, phase=phase,      # raises LedgerWriteError -> run aborts
+                                note=f"batch {batch_id}: {len(res)}/{len(keys)} ok")
+            if self.cfg.backend != "mock":
+                self.registry.record_settled(batch_id, actual)
+
         try:
             if use_batch:
-                res = self.backend.batch(todo, self.cfg.model, self.cfg.profile)
+                res = self.backend.batch(todo, self.cfg.model, self.cfg.profile, registry=self.registry
+                                         if self.cfg.backend != "mock" else None, phase=phase,
+                                         on_chunk=on_chunk, deadline=self.deadline)
             else:
                 with ThreadPoolExecutor(max(1, self.cfg.concurrency)) as pool:
                     futs = {k: pool.submit(self._complete_safe, r) for k, r in todo.items()}
                     res = {k: r for k, r in ((k, f.result()) for k, f in futs.items()) if r is not None}
-        except Exception:
-            self.tracker.release(ub)
-            raise
-        actual = sum(r.cost_usd for r in res.values())
-        self.tracker.settle(ub, actual, phase=f"{self.cfg.name}:{self.cfg.mode}",
-                            note=f"{len(res)}/{len(todo)} ok, batch={use_batch}")
-        for k, r in res.items():
-            self.cache.put(k, r)
-            out[k] = r
+                for k, r in res.items():
+                    self.cache.put(k, r)
+                actual = sum(r.cost_usd for r in res.values())
+                settled_ub = ub
+                self.tracker.settle(ub, actual, phase=phase,   # raises LedgerWriteError -> run aborts
+                                    note=f"{len(res)}/{len(todo)} ok, batch=False")
+        finally:
+            self.tracker.release(max(0.0, ub - settled_ub))
+        out.update(res)
         return out
 
     def _complete_safe(self, req: Request) -> Response | None:
@@ -273,6 +298,12 @@ class Runner:
                 log.warning("%s", e)
                 for ep in active:
                     ep.error, ep.done = "budget_stop", True
+                break
+            except BatchPending as e:
+                self.stopped = f"batch_pending: {e.batch_id}"
+                log.warning("%s; collect it with the resume_batches workflow", e)
+                for ep in active:
+                    ep.error, ep.done = "batch_pending", True
                 break
             for ep, req in pairs:
                 self._feed(ep, req, res.get(self._key(ep, req)))

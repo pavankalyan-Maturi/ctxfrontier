@@ -1,0 +1,90 @@
+name: resume batches (collect only, never re-submits)
+run-name: "resume batches: ${{ inputs.batch_ids }}"
+# Manual only. Collects the results of Message Batches that a benchmark run
+# submitted but could not wait for (GitHub-hosted jobs stop at 6 h; batches can
+# take up to 24 h). It only retrieves batches already in the registry
+# (.cache/ctxfrontier/batches-anthropic.jsonl); it never creates a batch. Results
+# go into the response cache and their cost into the spend ledger (once per
+# batch). Afterwards, re-run the same benchmark config: the collected requests are
+# served from the cache at no cost and the run continues from the next round.
+on:
+  workflow_dispatch:
+    inputs:
+      batch_ids:
+        description: "Comma list of msgbatch_... IDs (from the run log or the ledger artifact)"
+        type: string
+        required: true
+      prior_spend_usd:
+        description: "Only if the ledger cache was lost: total USD already spent (from the Console). Empty = refuse on a cache miss."
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: ctxfrontier-spend      # shares the spend ledger with smoke and benchmark
+  cancel-in-progress: false
+jobs:
+  resume:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore response cache, spend ledger and batch registry
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ctxfrontier-
+      - name: Validate inputs
+        env:
+          IDS: ${{ inputs.batch_ids }}
+          PRIOR: ${{ inputs.prior_spend_usd }}
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          ids = [x.strip() for x in os.environ["IDS"].split(",") if x.strip()]
+          if not ids or not all(re.fullmatch(r"msgbatch_[A-Za-z0-9]+", x) for x in ids):
+              sys.exit("batch_ids must be a comma list of msgbatch_... IDs")
+          p = os.environ["PRIOR"].strip()
+          if p and not re.fullmatch(r"\d+(\.\d+)?", p):
+              sys.exit("prior_spend_usd must be a plain number or empty")
+          PY
+      - name: Ledger guard (fail closed on a cache miss)
+        env:
+          PRIOR: ${{ inputs.prior_spend_usd }}
+          MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          echo "restored cache entry: ${MATCHED:-<none>}"
+          python -m ctxfrontier ledger-guard --cache .cache/ctxfrontier --prior-spend "$PRIOR"
+      - name: Collect batch results
+        env:
+          BENCH_ANTHROPIC_KEY: ${{ secrets.BENCH_ANTHROPIC_KEY }}
+          IDS: ${{ inputs.batch_ids }}
+        run: |
+          set -o pipefail
+          python -m ctxfrontier -v resume-batches --ids "$IDS" --cache .cache/ctxfrontier --deadline-min 320 2>&1 | tee resume.log
+      - name: Save response cache, spend ledger and batch registry
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload spend ledger and batch IDs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-resume-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .cache/ctxfrontier/ledger-*.jsonl
+            .cache/ctxfrontier/batches-*.jsonl
+            resume.log
+          if-no-files-found: warn
+      - name: Spend ledger (cost lines and batch IDs)
+        if: always()
+        run: python -m ctxfrontier ledger-show --cache .cache/ctxfrontier

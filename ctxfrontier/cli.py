@@ -1,4 +1,4 @@
-"""Command line: `ctxfrontier plan|run|report|smoke`.
+"""Command line: `ctxfrontier plan|run|report|smoke|ledger-guard|ledger-show|resume-batches`.
 
 Real runs read the API key ONLY from the environment variable
 BENCH_ANTHROPIC_KEY (see README). Nothing here prints, logs or stores it.
@@ -47,11 +47,111 @@ def cmd_run(args):
     print(json.dumps({"plan": info}, indent=2))
     if args.dry_run:
         return
-    r = Runner(cfg)
+    r = Runner(cfg, batch_deadline_min=args.batch_deadline_min)
     (r.out / "plan.json").write_text(json.dumps(info, indent=2))
     outs = r.run(eps)
     print(json.dumps({"outcomes": len(outs), "spent_total_usd": round(r.tracker.spent, 4),
                       "stopped": r.stopped, "out": str(r.out)}, indent=2))
+    if r.stopped and r.stopped.startswith("batch_pending"):
+        print(f"::error::{r.stopped}. Collect it with the resume_batches workflow; do NOT re-submit.")
+        return 3
+    return 0
+
+
+def _ledger_path(cache: str, backend: str = "anthropic") -> Path:
+    return Path(cache) / f"ledger-{backend}.jsonl"
+
+
+def cmd_ledger_guard(args):
+    """Fail closed before any paid phase if no spend ledger was restored.
+
+    actions/cache can miss (eviction after 7 days unused, a new branch, a failed
+    save). Without the ledger the $4.50 auto-stop would restart from $0, so a
+    paid run is refused unless the caller states the prior spend explicitly."""
+    from .budget import CostTracker
+    led = _ledger_path(args.cache)
+    prior = (args.prior_spend or "").strip()
+    if led.exists():
+        t = CostTracker(AUTO_STOP, 5.0, led)
+        print(f"ledger restored: {led} total ${t.spent:.6f}")
+        if prior:
+            print(f"::notice::ledger found, so prior_spend_usd={prior} is ignored (no double count)")
+        return 0
+    if not prior:
+        print(f"::error::No spend ledger was restored ({led} missing). Refusing paid calls: re-run with "
+              "the workflow input prior_spend_usd set to your Console spend so far (0 if none).")
+        return 1
+    v = float(prior)
+    if not 0 <= v <= 5.0:
+        print("::error::prior_spend_usd must be between 0 and 5.0")
+        return 1
+    t = CostTracker(AUTO_STOP, 5.0, led)
+    t.record("prior_spend_seed", v, "seeded from workflow input prior_spend_usd on a ledger cache miss")
+    print(f"::warning::ledger cache miss; seeded new ledger with prior spend ${v:.6f}")
+    return 0
+
+
+def cmd_ledger_show(args):
+    """Print every ledger cost line, the batch IDs and the total. No secrets."""
+    from .batches import BatchRegistry
+    led = _ledger_path(args.cache)
+    if not led.exists():
+        print(f"no ledger at {led}")
+        return 0
+    total = 0.0
+    print("phase | cost_usd | note")
+    for line in led.read_text().splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        total += rec["cost"]
+        print(f"{rec['phase']} | {rec['cost']:.6f} | {rec.get('note', '')}")
+    print(f"LEDGER TOTAL ${total:.6f}")
+    reg = BatchRegistry(Path(args.cache) / "batches-anthropic.jsonl")
+    for bid, rec in reg.submitted.items():
+        st = f"settled ${reg.settled[bid]:.6f}" if reg.is_settled(bid) else "NOT SETTLED"
+        print(f"batch {bid} n={len(rec['keys'])} model={rec['model']} phase={rec['phase']} {st}")
+    return 0
+
+
+def cmd_resume_batches(args):
+    """Collect results of already-submitted batches. Never submits a batch."""
+    import time
+    from .backends import make_backend
+    from .batches import BatchPending, BatchRegistry
+    from .budget import CostTracker
+    from .cache import DiskCache
+    cache_root = Path(args.cache)
+    tr = CostTracker(AUTO_STOP, 5.0, _ledger_path(args.cache))
+    reg = BatchRegistry(cache_root / "batches-anthropic.jsonl", tracker=tr)
+    ids = [x.strip() for x in args.ids.split(",") if x.strip()]
+    unknown = [b for b in ids if reg.get(b) is None]
+    if unknown:
+        print(f"::error::batch IDs not in the registry (cannot map results): {unknown}")
+        return 2
+    disk = DiskCache(cache_root / "responses")
+    be = make_backend("anthropic")
+    deadline = time.monotonic() + args.deadline_min * 60 if args.deadline_min else None
+    pending = []
+    for bid in ids:
+        rec = reg.get(bid)
+        try:
+            res = be.collect(bid, rec["keys"], rec["model"], deadline)
+        except BatchPending as e:
+            print(f"::warning::{e}")
+            pending.append(bid)
+            continue
+        for k, r in res.items():
+            disk.put(k, r)
+        actual = sum(r.cost_usd for r in res.values())
+        if reg.is_settled(bid):
+            print(f"batch {bid}: {len(res)}/{len(rec['keys'])} results cached; already settled, not counted again")
+        else:
+            tr.settle(0.0, actual, phase=f"resume:{rec['phase']}", note=f"batch {bid}: {len(res)}/{len(rec['keys'])} ok")
+            reg.record_settled(bid, actual)
+            print(f"batch {bid}: {len(res)}/{len(rec['keys'])} results cached, cost ${actual:.6f}")
+    print(f"ledger total ${tr.spent:.6f}")
+    return 3 if pending else 0
 
 
 def cmd_report(args):
@@ -91,16 +191,29 @@ def main(argv=None):
         s.add_argument("--cache")
         if name == "run":
             s.add_argument("--dry-run", action="store_true")
+            s.add_argument("--batch-deadline-min", type=float,
+                           help="stop waiting on batches after this many minutes (IDs are kept for resume)")
     s = sub.add_parser("report")
     s.add_argument("run_dirs", nargs="+")
     s.add_argument("--out", default="results/report")
     s = sub.add_parser("smoke")
     s.add_argument("--model", default="claude-haiku-5-5")
     s.add_argument("--cache", default=".cache/ctxfrontier")
+    s = sub.add_parser("ledger-guard")
+    s.add_argument("--cache", default=".cache/ctxfrontier")
+    s.add_argument("--prior-spend", default="")
+    s = sub.add_parser("ledger-show")
+    s.add_argument("--cache", default=".cache/ctxfrontier")
+    s = sub.add_parser("resume-batches")
+    s.add_argument("--ids", required=True, help="comma list of msgbatch_... IDs")
+    s.add_argument("--cache", default=".cache/ctxfrontier")
+    s.add_argument("--deadline-min", type=float)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(message)s")
-    {"plan": cmd_plan, "run": cmd_run, "report": cmd_report, "smoke": cmd_smoke}[args.cmd](args)
+    return {"plan": cmd_plan, "run": cmd_run, "report": cmd_report, "smoke": cmd_smoke,
+            "ledger-guard": cmd_ledger_guard, "ledger-show": cmd_ledger_show,
+            "resume-batches": cmd_resume_batches}[args.cmd](args)
 
 
 if __name__ == "__main__":

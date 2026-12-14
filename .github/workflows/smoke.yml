@@ -5,6 +5,11 @@ run-name: "smoke: one claude-haiku-5-5 call to check the BENCH_ANTHROPIC_KEY sec
 # to the harness as an environment variable and is never printed.
 on:
   workflow_dispatch:
+    inputs:
+      prior_spend_usd:
+        description: "Only if the ledger cache was lost: total USD already spent (from the Console). Empty = refuse on a cache miss."
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -22,11 +27,19 @@ jobs:
           cache: pip
       - run: pip install -e .
       - name: Restore spend ledger
+        id: restore
         uses: actions/cache/restore@v4
         with:
           path: .cache/ctxfrontier
-          key: ctxfrontier-${{ github.run_id }}
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ctxfrontier-
+      - name: Ledger guard (fail closed on a cache miss)
+        env:
+          PRIOR: ${{ inputs.prior_spend_usd }}
+          MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          echo "restored cache entry: ${MATCHED:-<none>}"
+          python -m ctxfrontier ledger-guard --cache .cache/ctxfrontier --prior-spend "$PRIOR"
       - name: One tiny call
         env:
           BENCH_ANTHROPIC_KEY: ${{ secrets.BENCH_ANTHROPIC_KEY }}
@@ -36,4 +49,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/ctxfrontier
-          key: ctxfrontier-${{ github.run_id }}
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload spend ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/ctxfrontier/ledger-*.jsonl
+          if-no-files-found: warn
+      - name: Spend ledger (cost lines)
+        if: always()
+        run: python -m ctxfrontier ledger-show --cache .cache/ctxfrontier

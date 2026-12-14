@@ -11,5 +11,8 @@ class Backend(Protocol):
     def complete(self, req: Request, model: str, profile: dict[str, Any]) -> Response:
         """Synchronous streaming call; must fill ttft_s and total_s."""
 
-    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any]) -> dict[str, Response]:
-        """Quality-only calls through a batch interface (no latency fields)."""
+    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
+              registry: Any = None, phase: str = "", on_chunk: Any = None,
+              deadline: float | None = None) -> dict[str, Response]:
+        """Quality-only calls through a batch interface (no latency fields).
+        Calls on_chunk(batch_id, keys, results) as each batch completes."""

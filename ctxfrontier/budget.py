@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import sys
 import threading
 from pathlib import Path
 
@@ -16,6 +18,11 @@ log = logging.getLogger("ctxfrontier.budget")
 
 class BudgetExceeded(RuntimeError):
     pass
+
+
+class LedgerWriteError(RuntimeError):
+    """A paid call's cost could not be written to the ledger. Fatal: the run must
+    abort, because the cross-run auto-stop can no longer be trusted."""
 
 
 class CostTracker:
@@ -31,6 +38,8 @@ class CostTracker:
         self._lock = threading.Lock()
         if ledger and ledger.exists():                       # resume across runs
             for line in ledger.read_text().splitlines():
+                if not line.strip():
+                    continue
                 rec = json.loads(line)
                 self.spent += rec["cost"]
                 self.by_phase[rec["phase"]] = self.by_phase.get(rec["phase"], 0.0) + rec["cost"]
@@ -45,15 +54,38 @@ class CostTracker:
                     f"next ${upper_bound:.4f} would exceed ${self.stop_at:.2f}")
             self.reserved += upper_bound
 
+    def _append(self, rec: dict) -> None:
+        """Durably append one record (flush + fsync). Raises LedgerWriteError."""
+        if not self.ledger:
+            return
+        try:
+            self.ledger.parent.mkdir(parents=True, exist_ok=True)
+            with self.ledger.open("a") as f:
+                f.write(json.dumps(rec) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+        except OSError as e:
+            msg = (f"LEDGER WRITE FAILED ({type(e).__name__}): UNRECORDED SPEND "
+                   f"${rec.get('cost', 0.0):.6f} phase={rec.get('phase')} note={rec.get('note', '')}")
+            print(msg, file=sys.stderr, flush=True)
+            raise LedgerWriteError(msg) from e
+
+    def record(self, phase: str, cost: float = 0.0, note: str = "", **extra) -> None:
+        """Write a ledger record (e.g. a batch submission at cost 0, or a seeded
+        prior spend) and count its cost."""
+        with self._lock:
+            self.spent += cost
+            if cost:
+                self.by_phase[phase] = self.by_phase.get(phase, 0.0) + cost
+            self._append({"phase": phase, "cost": cost, "note": note, **extra})
+
     def settle(self, upper_bound: float, actual: float, phase: str, note: str = "") -> None:
         with self._lock:
             self.reserved = max(0.0, self.reserved - upper_bound)
-            self.spent += actual
+            self.spent += actual                    # counted in memory even if the write below fails
             self.by_phase[phase] = self.by_phase.get(phase, 0.0) + actual
-            if self.ledger and actual > 0:
-                self.ledger.parent.mkdir(parents=True, exist_ok=True)
-                with self.ledger.open("a") as f:
-                    f.write(json.dumps({"phase": phase, "cost": actual, "note": note}) + "\n")
+            if actual > 0:
+                self._append({"phase": phase, "cost": actual, "note": note})   # raises LedgerWriteError
             if self.spent > self.hard_cap:          # should be impossible given reserve()
                 raise BudgetExceeded(f"HARD CAP breached: ${self.spent:.4f}")
         log.info("spend +$%.5f -> running total $%.4f (phase %s)", actual, self.spent, phase)

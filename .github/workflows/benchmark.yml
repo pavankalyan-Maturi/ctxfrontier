@@ -4,7 +4,12 @@ run-name: "benchmark ${{ inputs.config }}${{ inputs.dry_run && ' (dry run, no sp
 # passes it to the harness as the env var BENCH_ANTHROPIC_KEY; it is never printed.
 # Spend is tracked in a ledger kept in the Actions cache together with the response
 # cache, so the $4.50 auto-stop applies across ALL runs of this workflow, and a
-# re-run only pays for requests it has not already made.
+# re-run only pays for requests it has not already made. Cache entries are
+# immutable, so every run (and every re-run attempt) saves under its own key and
+# restores the newest by prefix. If no ledger is restored, paid steps refuse to
+# run unless prior_spend_usd is given. Each run's ledger and batch IDs are also
+# uploaded as an artifact. Batches still running at the deadline are left for
+# the resume_batches workflow; they are never re-submitted.
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +30,10 @@ on:
         description: "Only print the plan and cost estimate"
         type: boolean
         default: false
+      prior_spend_usd:
+        description: "Only if the ledger cache was lost: total USD already spent (from the Console). Empty = refuse paid calls on a cache miss."
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -42,15 +51,17 @@ jobs:
           cache: pip
       - run: pip install -e .
       - name: Restore response cache, spend ledger and earlier results
+        id: restore
         uses: actions/cache/restore@v4
         with:
           path: .cache/ctxfrontier
-          key: ctxfrontier-${{ github.run_id }}
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ctxfrontier-
       - name: Validate inputs
         env:
           WORKLOADS: ${{ inputs.workloads }}
           BUDGET: ${{ inputs.budget }}
+          PRIOR: ${{ inputs.prior_spend_usd }}
         run: |
           python - <<'PY'
           import os, re, sys
@@ -61,7 +72,18 @@ jobs:
           b = float(os.environ["BUDGET"])
           if not 0 < b <= 4.50:
               sys.exit("budget must be in (0, 4.50]")
+          p = os.environ["PRIOR"].strip()
+          if p and not re.fullmatch(r"\d+(\.\d+)?", p):
+              sys.exit("prior_spend_usd must be a plain number or empty")
           PY
+      - name: Ledger guard (fail closed on a cache miss)
+        if: ${{ !inputs.dry_run }}
+        env:
+          PRIOR: ${{ inputs.prior_spend_usd }}
+          MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          echo "restored cache entry: ${MATCHED:-<none>}"
+          python -m ctxfrontier ledger-guard --cache .cache/ctxfrontier --prior-spend "$PRIOR"
       - name: Plan and cost estimate
         env:
           CONFIG: ${{ inputs.config }}
@@ -76,27 +98,42 @@ jobs:
           WORKLOADS: ${{ inputs.workloads }}
           BUDGET: ${{ inputs.budget }}
         run: |
+          set -o pipefail   # without it, tee hides a failed or aborted run
+          # Stop waiting on batches after 320 min so the cache, ledger and batch IDs are
+          # saved before the 350-min job timeout; pending batches go to resume_batches.
           python -m ctxfrontier -v run "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" \
-            --backend anthropic --out .cache/ctxfrontier/results 2>&1 | tee run.log
+            --backend anthropic --out .cache/ctxfrontier/results --batch-deadline-min 320 2>&1 | tee run.log
       - name: Save response cache, spend ledger and results
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/cache/save@v4
         with:
           path: .cache/ctxfrontier
-          key: ctxfrontier-${{ github.run_id }}
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Build report from every run so far
         if: ${{ always() && !inputs.dry_run }}
         run: |
           dirs=$(find .cache/ctxfrontier/results -mindepth 2 -maxdepth 2 -name run_meta.json -printf '%h\n' | sort)
           if [ -n "$dirs" ]; then python -m ctxfrontier report $dirs --out report; fi
+      - name: Upload spend ledger and batch IDs
+        if: ${{ always() && !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-${{ inputs.config }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .cache/ctxfrontier/ledger-*.jsonl
+            .cache/ctxfrontier/batches-*.jsonl
+          if-no-files-found: warn
       - name: Upload results, logs and plots
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/upload-artifact@v4
         with:
-          name: ctxfrontier-${{ inputs.config }}-${{ github.run_id }}
+          name: ctxfrontier-${{ inputs.config }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             report/
             .cache/ctxfrontier/results/
             .cache/ctxfrontier/ledger-*.jsonl
             run.log
           if-no-files-found: warn
+      - name: Spend ledger (cost lines and batch IDs)
+        if: ${{ always() && !inputs.dry_run }}
+        run: python -m ctxfrontier ledger-show --cache .cache/ctxfrontier

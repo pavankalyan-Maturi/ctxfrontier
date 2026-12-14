@@ -76,33 +76,77 @@ class AnthropicBackend:
                         ttft_s=ttft if ttft is not None else total, total_s=total,
                         cost_usd=cost_usd(model, u), backend="anthropic")
 
-    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any]) -> dict[str, Response]:
+    # -- Message Batches ---------------------------------------------------------
+    def _wait(self, batch_id: str, deadline: float | None) -> None:
+        """Poll until the batch has ended. Raises BatchPending past `deadline`
+        (a time.monotonic() value), leaving the batch to the resume workflow."""
+        from ..batches import BatchPending
+        while True:
+            b = self.client.messages.batches.retrieve(batch_id)
+            if b.processing_status == "ended":
+                return
+            log.info("batch %s: %s (processing=%s)", batch_id, b.processing_status,
+                     b.request_counts.processing)
+            if deadline is not None and time.monotonic() + self.poll_s > deadline:
+                raise BatchPending(batch_id, b.processing_status)
+            time.sleep(self.poll_s)
+
+    def collect(self, batch_id: str, keys: list[str], model: str,
+                deadline: float | None = None) -> dict[str, Response]:
+        """Wait for an existing batch and return its succeeded results by request
+        key. Never submits anything."""
+        self._wait(batch_id, deadline)
+        by_id = {k[:64]: k for k in keys}
         out: dict[str, Response] = {}
-        keys = list(reqs)
-        for i in range(0, len(keys), 5000):
-            chunk = keys[i:i + 5000]
-            for k in chunk:
-                if reqs[k].approx_input_tokens() > MAX_PROMPT_TOKENS:
-                    raise ValueError("prompt over 100K-token cap")
+        for res in self.client.messages.batches.results(batch_id):
+            k = by_id.get(res.custom_id)
+            if k is None:
+                continue
+            if res.result.type == "succeeded":
+                m = res.result.message
+                u = _usage(m.usage)
+                out[k] = Response(text=_text(m), usage=u, model=model, batch=True,
+                                  stop_reason=m.stop_reason or "",
+                                  cost_usd=cost_usd(model, u, batch=True), backend="anthropic")
+            else:
+                log.warning("batch item %s: %s", res.custom_id, res.result.type)
+        return out
+
+    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
+              registry=None, phase: str = "", on_chunk=None,
+              deadline: float | None = None) -> dict[str, Response]:
+        """Send `reqs` through the Message Batches API.
+
+        Requests already covered by a batch in `registry` are collected from that
+        batch, never resubmitted. Each new batch ID is persisted to the registry
+        and the ledger immediately after creation. `on_chunk(batch_id, keys,
+        results)` is called as each batch completes so the caller can cache and
+        settle it before the next one."""
+        out: dict[str, Response] = {}
+        remaining = list(reqs)
+        for k in remaining:
+            if reqs[k].approx_input_tokens() > MAX_PROMPT_TOKENS:
+                raise ValueError("prompt over 100K-token cap")
+        if registry is not None:
+            for bid in registry.covering(remaining):
+                rec = registry.get(bid)
+                print(f"BATCH_REUSED {bid} (already submitted; collecting results, not resubmitting)",
+                      flush=True)
+                res = self.collect(bid, rec["keys"], rec["model"], deadline)
+                if on_chunk:
+                    on_chunk(bid, rec["keys"], res)
+                out.update({k: v for k, v in res.items() if k in reqs})
+                got = set(res)
+                remaining = [k for k in remaining if k not in got]   # failed items may be sent anew
+        for i in range(0, len(remaining), 5000):
+            chunk = remaining[i:i + 5000]
             b = self.client.messages.batches.create(requests=[
                 {"custom_id": k[:64], "params": build_params(reqs[k], model, profile)} for k in chunk])
-            log.info("submitted batch %s with %d requests", b.id, len(chunk))
-            while True:
-                b = self.client.messages.batches.retrieve(b.id)
-                if b.processing_status == "ended":
-                    break
-                log.info("batch %s: %s (processing=%s)", b.id, b.processing_status,
-                         b.request_counts.processing)
-                time.sleep(self.poll_s)
-            by_id = {k[:64]: k for k in chunk}
-            for res in self.client.messages.batches.results(b.id):
-                k = by_id[res.custom_id]
-                if res.result.type == "succeeded":
-                    m = res.result.message
-                    u = _usage(m.usage)
-                    out[k] = Response(text=_text(m), usage=u, model=model, batch=True,
-                                      stop_reason=m.stop_reason or "",
-                                      cost_usd=cost_usd(model, u, batch=True), backend="anthropic")
-                else:
-                    log.warning("batch item %s: %s", res.custom_id, res.result.type)
+            print(f"BATCH_SUBMITTED {b.id} n={len(chunk)} model={model} phase={phase}", flush=True)
+            if registry is not None:
+                registry.record_submitted(b.id, model, phase, chunk)   # raises LedgerWriteError
+            res = self.collect(b.id, chunk, model, deadline)
+            if on_chunk:
+                on_chunk(b.id, chunk, res)
+            out.update(res)
         return out

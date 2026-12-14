@@ -73,7 +73,8 @@ class MockBackend:
         return Response(text=text, usage=u, model=model, ttft_s=ttft, total_s=total,
                         cost_usd=cost_usd("mock-model", u), backend="mock")
 
-    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any]) -> dict[str, Response]:
+    def batch(self, reqs: dict[str, Request], model: str, profile: dict[str, Any], *,
+              on_chunk=None, **_: Any) -> dict[str, Response]:
         out = {}
         for k, r in reqs.items():
             self.calls += 1
@@ -82,4 +83,6 @@ class MockBackend:
             u = self._usage(r, text)
             out[k] = Response(text=text, usage=u, model=model, batch=True,
                               cost_usd=cost_usd("mock-model", u, batch=True), backend="mock")
+        if on_chunk:
+            on_chunk(f"mockbatch_{self.calls}", list(reqs), out)
         return out
