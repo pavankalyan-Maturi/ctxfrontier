@@ -43,10 +43,13 @@ class TabularQA(Workload):
     size_label = "rows"
 
     def items(self, split: str, size: int, n: int, output_modes=("ids",),
-              kinds=("lookup", "count", "sum", "argmax", "ids"), distinct: bool = False) -> list[Item]:
+              kinds=("lookup", "count", "sum", "argmax", "ids"), distinct: bool = False,
+              max_tokens: int | None = None) -> list[Item]:
         """`distinct=True` re-draws a question already asked in this cell (up to 200
         tries) and skips the slot if none is left, so every item sends a different
-        prompt. Off by default so earlier runs' items (and cached answers) are unchanged."""
+        prompt. Off by default so earlier runs' items (and cached answers) are unchanged.
+        `max_tokens` sets ONE output cap for every arm and output mode of the cell
+        (schema card included); unset keeps the original per-arm caps."""
         rng = random.Random(SPLIT_SEED[split] + size)
         rows = make_table(rng, size)
         units = [Unit(uid=r["order_id"], text="", kind="row", meta=r) for r in rows]
@@ -82,6 +85,8 @@ class TabularQA(Workload):
                     emit = f"ANSWER: {gold}"
                 else:
                     emit = f"ANSWER: {gold}"
+                if max_tokens:
+                    params["max_tokens"] = params["equal_cap"] = int(max_tokens)
                 ev = [r["order_id"] for r in ev_rows]
                 items.append(Item(
                     item_id=f"w1-{split}-{size}-{j}-{mode}", workload=self.name, question=q, gold=gold,

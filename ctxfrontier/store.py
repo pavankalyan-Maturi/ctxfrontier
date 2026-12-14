@@ -42,6 +42,7 @@ class AnswerSpec:
     """How the final answer must look, plus mock-oracle hints for each stage."""
     instructions: str = ANSWER_INSTR
     max_tokens: int = 400
+    equal_cap: int | None = None     # when set, EVERY model call of the strategy uses this max_tokens
     oracle: dict[str, Any] = field(default_factory=dict)
     item_id: str = ""
 

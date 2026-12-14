@@ -30,7 +30,7 @@ class SchemaCard(ContextStore):
         o = spec.oracle.get("dsl", {})
         req = Request(system="You are a precise data analyst.",
                       messages=[{"role": "user", "content": f"<schema>\n{card}\n</schema>\n\n{question}\n\n{DSL_HELP}"}],
-                      max_tokens=300, meta={"oracle": o, "stage": "dsl", "item_id": spec.item_id})
+                      max_tokens=spec.equal_cap or 300, meta={"oracle": o, "stage": "dsl", "item_id": spec.item_id})
         resp = yield req
         m = QUERY_RE.search(resp.text or "")
         if not m:

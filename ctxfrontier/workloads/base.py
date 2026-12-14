@@ -37,7 +37,8 @@ class Workload:
             store.insert(Unit(**u) if isinstance(u, dict) else u)
         spec = AnswerSpec(oracle=item.oracle, item_id=item.item_id,
                           instructions=item.params.get("instructions", AnswerSpec().instructions),
-                          max_tokens=item.params.get("max_tokens", 400))
+                          max_tokens=item.params.get("max_tokens", 400),
+                          equal_cap=item.params.get("equal_cap"))
         return (yield from store.answer(item.question, spec))
 
     # ---- scoring ------------------------------------------------------------

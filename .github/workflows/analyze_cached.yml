@@ -55,6 +55,9 @@ jobs:
         env:
           CONFIG: ${{ inputs.config }}
         run: python scripts/dedupe_hypotheses.py "configs/${CONFIG}.toml" "analysis/replay/${CONFIG}"
+      - name: W1 truncation re-score
+        if: ${{ inputs.config == 'main_haiku' }}
+        run: python scripts/truncation.py configs/main_haiku.toml .cache/ctxfrontier analysis/replay/main_haiku
       - name: W1 arm-by-arm comparison (prompt hashes, cache keys, answers by question type)
         if: ${{ inputs.config == 'main_haiku' }}
         run: |
