@@ -30,7 +30,16 @@ Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over i
 | raw CSV | 0.33 [0.15, 0.58] | 0.44 / 0.53 s | 3.37 / 6.01 s |
 | schema card + harness-run query | 1.00 [0.80, 1.00] | 0.38 / 0.52 s | 0.51 / 0.68 s |
 
-Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (about 0.17× the time); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run.
+Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (about 0.17× the time); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run. No call used prompt caching: the raw-CSV arm sends no `cache_control`, and the API reported `cache_read_input_tokens` = 0 and `cache_creation_input_tokens` = 0 for all 30 calls (also for every call of the other paid runs), so the raw-CSV TTFT is an uncached prefill time and its cost is the uncached input rate.
+
+**Out-of-DSL test** (`h2_outdsl_haiku`, Haiku, 800 rows, Batch API, cap 2,000, no truncation): 10 distinct questions per arm that the query language cannot express in one query (3 medians, 3 percentages, 2 two-column OR conditions, 2 "which order is furthest from the mean"). The schema arm (`schema:open`) gets the same card and query instructions plus one line: if no single query fits, answer from the card or reply `CANNOT_ANSWER`. It never sees raw rows, and a query it writes anyway is still executed and scored.
+
+| arm | accuracy [Wilson 95%] | abstained (CANNOT_ANSWER) | forced a query | output tokens / question |
+|---|---|---|---|---|
+| raw CSV | 0.10 [0.02, 0.40] | 0/10 | n/a | 1,238 |
+| schema card (open) | 0.00 [0.00, 0.28] | 8/10 | 2/10, both wrong | 90 |
+
+Paired, schema minus raw CSV: −0.10 [−0.30, 0.00]. Both forced queries were medians written as a `list` query, which returned the whole column instead of one number. Raw CSV answered every question but got only one right (an outlier question); its medians, percentages and OR counts were all off. Outside its query language the schema arm mostly abstains rather than guessing, which is honest but scores zero, so the in-DSL 1.00 holds only for questions the query language can express.
 
 **2,000 rows (the pre-registered size, from `main_haiku`) is not a clean test.** Output caps differed (400 for raw CSV, 300 for schema), 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens, above Haiku's 100K price tier. As scored, schema 1.00 vs raw CSV 0.27, but that gap is confounded by truncation and is not reported as an H2 effect. The 101 raw-CSV answers that finished scored 0.96; they skew toward short-answer questions, so that is not an unbiased estimate either.
 

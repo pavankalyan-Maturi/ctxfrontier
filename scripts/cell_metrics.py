@@ -64,9 +64,9 @@ for d in map(Path, sys.argv[1:]):
         groups = defaultdict(list)
         for (st, size, qt), v in kinds.items():
             groups[(st, size, qt)] = v
-            if qt != "lookup":
+            if qt in ("count", "sum", "argmax"):
                 groups[(st, size, "count+sum+argmax")] += v
-        order = ["lookup", "count", "sum", "argmax", "count+sum+argmax"]
+        order = ["lookup", "count", "sum", "argmax", "count+sum+argmax", "median", "ratio", "either", "outlier"]
         for k in sorted(groups, key=lambda k: (k[1] or 0, k[0], order.index(k[2]) if k[2] in order else 9)):
             v = groups[k]
             lo, hi = wilson(sum(v), len(v))
