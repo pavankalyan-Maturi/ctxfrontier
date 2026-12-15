@@ -1,5 +1,5 @@
 name: benchmark (manual, real API)
-run-name: "benchmark ${{ inputs.config }}${{ inputs.dry_run && ' (dry run, no spend)' || '' }}: ${{ inputs.config == 'main_haiku' && 'quality matrix, H2 at 2000 rows x400, H5 ids vs prose x160' || inputs.config == 'latency_haiku' && 'sequential TTFT and latency, H5 30 pairs, H2 2000 rows' || inputs.config == 'h2_clean_haiku' && 'clean H2 at 800 rows, equal 2000-token cap, 30 distinct items' || 'Sonnet check of the Haiku ordering' }}"
+run-name: "benchmark ${{ inputs.config }}${{ inputs.dry_run && ' (dry run, no spend)' || '' }}: ${{ inputs.config == 'main_haiku' && 'quality matrix, H2 at 2000 rows x400, H5 ids vs prose x160' || inputs.config == 'latency_haiku' && 'sequential TTFT and latency, H5 30 pairs, H2 2000 rows' || inputs.config == 'h2_clean_haiku' && 'clean H2 at 800 rows, equal 2000-token cap, 30 distinct items' || inputs.config == 'h2_latency_haiku' && 'H2 latency at 800 rows, sequential, 15 distinct items per arm' || 'Sonnet check of the Haiku ordering' }}"
 # Manual only. Reads the key from the repository secret BENCH_ANTHROPIC_KEY and
 # passes it to the harness as the env var BENCH_ANTHROPIC_KEY; it is never printed.
 # Spend is tracked in a ledger kept in the Actions cache together with the response
@@ -16,7 +16,7 @@ on:
       config:
         description: "Which run (see configs/)"
         type: choice
-        options: [main_haiku, latency_haiku, check_sonnet, h2_clean_haiku]
+        options: [main_haiku, latency_haiku, check_sonnet, h2_clean_haiku, h2_latency_haiku]
         default: main_haiku
       workloads:
         description: "Workload subset: 'all' or a comma list, e.g. w1_tabular,w3_multihop"
