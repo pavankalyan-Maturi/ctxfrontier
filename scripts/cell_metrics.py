@@ -32,8 +32,8 @@ for d in map(Path, sys.argv[1:]):
     for c in load(d / "calls.jsonl"):
         calls[(c["item_id"], c["strategy"], c["repeat"])].append(c)
     print(f"\n## {meta['name']} ({meta['model']}, mode {meta['mode']}, {len(outs)} episodes, stopped={meta['stopped']})\n")
-    print("| strategy | rows | output | n | errors | acc [95% CI] | truncated | out cap | input tok mean / p50 | output tok mean / p50 | TTFT p50 / p95 s | latency p50 / p95 s |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| strategy | rows | output | n | errors | abstained / invalid | acc [95% CI] | truncated | out cap | input tok mean / p50 | output tok mean / p50 | TTFT p50 / p95 s | latency p50 / p95 s |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     cells = defaultdict(list)
     for o in outs:
         p = o["params"]
@@ -48,7 +48,7 @@ for d in map(Path, sys.argv[1:]):
         inp, out = [r["input_tokens"] for r in rs], [r["output_tokens"] for r in rs]
         tt = [r["ttft_s"] for r in rs if r.get("ttft_s") is not None]
         la = [r["latency_s"] for r in rs if r.get("latency_s") is not None and meta["mode"] == "latency"]
-        print(f"| {k[0]} | {k[1]} | {k[2]} | {n} | {sum(bool(r['error']) for r in rs)} | {acc / n:.2f} [{lo:.2f}, {hi:.2f}] | "
+        print(f"| {k[0]} | {k[1]} | {k[2]} | {n} | {sum(bool(r['error']) for r in rs)} | {sum('CANNOT_ANSWER' in (r['answer'] or '') for r in rs)} / {sum('INVALID_QUERY' in (r['answer'] or '') for r in rs)} | {acc / n:.2f} [{lo:.2f}, {hi:.2f}] | "
               f"{tr}/{n} ({100 * tr / n:.0f}%) | {cap} | {mean(inp):,.0f} / {quantile(inp, .5):,.0f} | "
               f"{mean(out):,.0f} / {quantile(out, .5):,.0f} | "
               f"{f(quantile(tt, .5), 2) if tt else '-'} / {f(quantile(tt, .95), 2) if tt else '-'} | "

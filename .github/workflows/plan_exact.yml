@@ -10,7 +10,7 @@ on:
     inputs:
       config:
         type: choice
-        options: [main_haiku, latency_haiku, check_sonnet, h2_clean_haiku, h2_latency_haiku]
+        options: [main_haiku, latency_haiku, check_sonnet, h2_clean_haiku, h2_latency_haiku, h2_outdsl_haiku]
         default: main_haiku
       workloads:
         description: "'all' or a comma list"

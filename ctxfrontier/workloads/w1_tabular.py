@@ -19,6 +19,7 @@ from .base import SPLIT_SEED, Workload, fake_name, person
 STATUS = ["placed", "shipped", "delivered", "returned", "cancelled"]
 CATS = ["audio", "garden", "kitchen", "lighting", "office", "outdoor"]
 IDS_RE = re.compile(r"O-\d{5}")
+OUT_OF_DSL = ("median", "ratio", "either", "outlier")   # H2 out-of-DSL test
 
 
 def make_table(rng: random.Random, n: int) -> list[dict]:
@@ -67,7 +68,7 @@ class TabularQA(Workload):
                 if q in asked:
                     continue
             asked.add(q)
-            gold = execute_dsl(rows, dsl)
+            gold = dsl.pop("_gold") if "_gold" in dsl else execute_dsl(rows, dsl)
             modes = output_modes if kind == "ids" else ("plain",)
             for mode in modes:
                 params = {"size": size, "qtype": kind, "output_mode": mode}
@@ -92,7 +93,8 @@ class TabularQA(Workload):
                     item_id=f"w1-{split}-{size}-{j}-{mode}", workload=self.name, question=q, gold=gold,
                     context={"units": units}, params=params,
                     oracle={"final": {"emit": emit, "evidence": ev, "wrong": "ANSWER: 0"},
-                            "dsl": {"emit": "QUERY: " + json.dumps(dsl), "evidence": [],
+                            "dsl": {"emit": ("ANSWER: CANNOT_ANSWER" if kind in OUT_OF_DSL
+                                             else "QUERY: " + json.dumps(dsl)), "evidence": [],
                                     "wrong": 'QUERY: {"agg": "count"}'}}))
         return items
 
@@ -114,9 +116,36 @@ class TabularQA(Workload):
             ev = [x for x in rows if x["city"] == r["city"]]
             return (f"Among orders from {r['city']}, which customer has the largest sum of the total column?",
                     dsl, ev)
+        if kind in OUT_OF_DSL:
+            return self._out_of_dsl(rng, rows, kind, r)
         dsl = {"filter": [["customer", "==", r["customer"]]], "agg": "list", "column": "order_id"}
         ev = [x for x in rows if x["customer"] == r["customer"]]
         return f"Which orders were placed by {r['customer']}? Give their order IDs.", dsl, ev
+
+    @staticmethod
+    def _out_of_dsl(rng, rows, kind, r):
+        """Questions the schema arm's query language cannot express in one query.
+        Gold is computed here in Python; the returned 'dsl' only carries it (`_gold`)."""
+        city = [x for x in rows if x["city"] == r["city"]]
+        if kind == "median":
+            v = sorted(x["unit_price"] for x in city)
+            m = v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2
+            return (f"What is the median unit_price of orders from {r['city']}? Give the number rounded to 2 decimals.",
+                    {"_gold": f"{m:.2f}"}, city)
+        if kind == "ratio":
+            k = sum(x["status"] == r["status"] for x in city)
+            return (f"What percentage of orders from {r['city']} have status {r['status']}? "
+                    "Give the number rounded to 1 decimal place, without the % sign.",
+                    {"_gold": f"{100 * k / len(city):.1f}"}, city)
+        if kind == "either":       # a two-column OR condition; the DSL only ANDs filters
+            ev = [x for x in city if x["status"] == r["status"] or x["category"] == r["category"]]
+            return (f"How many orders from {r['city']} have status {r['status']} OR category {r['category']} "
+                    "(or both)?", {"_gold": str(len(ev))}, ev)
+        # outlier: absolute deviation from a mean is not an aggregate the DSL has
+        mean = sum(x["total"] for x in city) / len(city)
+        o = max(city, key=lambda x: (abs(x["total"] - mean), x["order_id"]))
+        return (f"Which order from {r['city']} has the total furthest from the average total of orders from "
+                f"{r['city']}? Give its order ID.", {"_gold": o["order_id"]}, [o])
 
     def score(self, answer: str, gold) -> float:
         if "O-" in str(gold):

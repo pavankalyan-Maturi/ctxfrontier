@@ -1,0 +1,22 @@
+# H2 out-of-DSL test on Claude Haiku 5.5, 800 rows: questions the schema arm's JSON
+# query language cannot express in one query (median, percentage ratio, a two-column
+# OR condition, the order furthest from the mean). Added 2026-12-15 because the
+# in-DSL H2 run's schema 1.00 reflects a query language matched to its questions.
+# The schema arm is `schema:open`: same card and DSL help, plus an instruction to
+# answer from the card or say CANNOT_ANSWER when no single query fits. The harness
+# never reads raw rows for it. Equal 2,000-token cap, 10 distinct questions per arm.
+[run]
+name = "h2_outdsl_haiku"
+model = "claude-haiku-5-5"
+backend = "anthropic"
+mode = "quality"
+profile = { thinking = { type = "disabled" }, effort = "low" }
+split = "test"
+repeats = 1
+
+[[cell]]
+workload = "w1_tabular"
+sizes = [800]
+n = 10
+strategies = ["full:csv", "schema:open"]
+kwargs = { kinds = ["median", "ratio", "either", "outlier"], distinct = true, max_tokens = 2000 }
