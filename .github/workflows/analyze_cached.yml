@@ -68,6 +68,9 @@ jobs:
         run: |
           dirs=$(for c in h2_clean_haiku latency_haiku check_sonnet h2_latency_haiku h2_outdsl_haiku; do if [ -f ".cache/ctxfrontier/results/$c/run_meta.json" ]; then echo ".cache/ctxfrontier/results/$c"; fi; done)
           if [ -n "$dirs" ]; then python scripts/cell_metrics.py $dirs; fi
+      - name: Out-of-DSL detail (forced queries, abstentions)
+        if: ${{ inputs.config == 'h2_outdsl_haiku' }}
+        run: python scripts/outdsl_detail.py configs/h2_outdsl_haiku.toml .cache/ctxfrontier .cache/ctxfrontier/results/h2_outdsl_haiku
       - name: Raw results for the repo (outcomes, call logs, run meta, ledger; no prompts or keys)
         run: |
           cd .cache/ctxfrontier
