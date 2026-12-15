@@ -13,3 +13,6 @@ results/real/**/responses/
 results/real/**/token_counts/
 results/real/**/*.tmp
 .pytest_cache/
+# stray package downloads
+/*.whl
+/*.tar.gz
