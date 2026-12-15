@@ -1,0 +1,19 @@
+{
+  "name": "check_sonnet",
+  "model": "claude-sonnet-5-5",
+  "backend": "anthropic",
+  "mode": "quality",
+  "profile": {
+    "thinking": {
+      "type": "between_tools"
+    },
+    "effort": "low"
+  },
+  "split": "test",
+  "episodes": 20,
+  "spent_total_usd": 6.797762,
+  "stop_at": 7.16,
+  "stopped": null,
+  "wall_s": 125.21,
+  "finished_utc": "2026-12-15T00:20:40Z"
+}

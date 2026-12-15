@@ -1,0 +1,19 @@
+{
+  "name": "h2_clean_haiku",
+  "model": "claude-haiku-5-5",
+  "backend": "anthropic",
+  "mode": "quality",
+  "profile": {
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": "low"
+  },
+  "split": "test",
+  "episodes": 60,
+  "spent_total_usd": 6.234288,
+  "stop_at": 7.16,
+  "stopped": null,
+  "wall_s": 91.93,
+  "finished_utc": "2026-12-15T00:15:11Z"
+}

@@ -5,4 +5,11 @@ __pycache__/
 .cache/
 results/*
 !results/mock_pilot/
+# real run outputs are tracked (outcomes, call logs, run meta, ledger, batch
+# registry, per-cell metrics, TRACE.md); caches and scratch stay out
+!results/real/
+results/real/**/*.tgz
+results/real/**/responses/
+results/real/**/token_counts/
+results/real/**/*.tmp
 .pytest_cache/

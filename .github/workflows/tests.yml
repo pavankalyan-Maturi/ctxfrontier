@@ -18,6 +18,8 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
+      - name: Trace check (every reported number has a file in results/real/)
+        run: python scripts/trace_check.py
       - name: Mock end-to-end run
         run: |
           python -m ctxfrontier run configs/smoke_mock.toml --out /tmp/res --cache /tmp/cache

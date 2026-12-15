@@ -6,8 +6,13 @@ haystack is every number in results/real/*.md, */*.md and the ledger, plus their
 roundings to 0, 1 and 2 decimals. Unmatched numbers are printed for a human to
 check against results/real/TRACE.md (derived ratios, plan figures, code constants).
 
+It also checks that every results/real path named in TRACE.md exists. Exits 1 on
+any missing file or unmatched number (headings are skipped), so CI fails if a
+results file is missing or a doc number has no source.
+
 usage: python scripts/trace_check.py
 """
+import sys
 import json
 import re
 from pathlib import Path
@@ -28,6 +33,23 @@ def section(text, start, stop):
 
 
 R = Path("results/real")
+fail = 0
+trace = R / "TRACE.md"
+if not trace.exists():
+    print("FAIL: results/real/TRACE.md is missing"); sys.exit(1)
+for ref in sorted(set(re.findall(r"`([\w./*-]+)`", trace.read_text()))):
+    if ref.startswith(("ctxfrontier/", "scripts/", "docs/", "paper/")):
+        p = Path(ref)
+    elif "/" in ref or ref.endswith((".md", ".jsonl")):
+        p = R / ref
+    else:
+        continue
+    if "*" in ref:
+        ok = bool(list(R.glob(ref)))
+    else:
+        ok = p.exists()
+    if not ok:
+        print(f"FAIL: TRACE.md names {ref}, which does not exist"); fail = 1
 hay = set()
 for p in list(R.glob("*.md")) + list(R.glob("*/*.md")):
     for m in NUM.findall(p.read_text()):
@@ -38,6 +60,8 @@ for p in list(R.glob("*.md")) + list(R.glob("*/*.md")):
             for d in (0, 1, 2):
                 hay.add(f"{round(f, d):.{d}f}")
                 hay.add(f"{round(abs(f), d):.{d}f}")
+            if abs(f) < 1:                       # percentage points, e.g. 0.433 -> 43
+                hay.add(f"{round(abs(f) * 100):.0f}")
         except ValueError:
             pass
 total = sum(json.loads(l)["cost"] for l in (R / "ledger-anthropic.jsonl").read_text().splitlines() if l.strip())
@@ -63,6 +87,10 @@ parts = {
 }
 SKIP = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}   # counts, section numbers, list items
 for name, txt in parts.items():
+    if not txt:
+        print(f"FAIL: section not found: {name}"); fail = 1
+        continue
+    txt = "\n".join(l for l in txt.splitlines() if not l.lstrip().startswith("#"))
     miss = []
     for m in NUM.findall(txt):
         v = norm(m)
@@ -70,3 +98,6 @@ for name, txt in parts.items():
             continue
         miss.append(m)
     print(f"{name}: {len(NUM.findall(txt))} numbers, {len(miss)} not found in results/real: {sorted(set(miss))}")
+    fail |= bool(miss)
+print("TRACE CHECK", "FAILED" if fail else "PASSED")
+sys.exit(fail)

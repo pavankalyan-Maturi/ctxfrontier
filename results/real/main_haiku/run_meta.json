@@ -1,0 +1,19 @@
+{
+  "name": "main_haiku",
+  "model": "claude-haiku-5-5",
+  "backend": "anthropic",
+  "mode": "quality",
+  "profile": {
+    "thinking": {
+      "type": "disabled"
+    },
+    "effort": "low"
+  },
+  "split": "test",
+  "episodes": 3130,
+  "spent_total_usd": 6.158155,
+  "stop_at": 4.5,
+  "stopped": "HARD CAP breached: $6.1582",
+  "wall_s": 402.62,
+  "finished_utc": "2026-12-14T22:56:08Z"
+}

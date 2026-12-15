@@ -1,0 +1,105 @@
+{"phase": "smoke", "cost": 4e-06, "note": ""}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_01VYoRz1rSm42qv2BuK725CS n=2304 model=claude-haiku-5-5 phase=main_haiku:quality", "batch_id": "msgbatch_01VYoRz1rSm42qv2BuK725CS"}
+{"phase": "main_haiku:quality", "cost": 6.1581505675, "note": "batch msgbatch_01VYoRz1rSm42qv2BuK725CS: 2304/2304 ok"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_01C6eDTPfqx56WVkj78UKQnG n=60 model=claude-haiku-5-5 phase=h2_clean_haiku:quality", "batch_id": "msgbatch_01C6eDTPfqx56WVkj78UKQnG"}
+{"phase": "h2_clean_haiku:quality", "cost": 0.0761335, "note": "msgbatch_01C6eDTPfqx56WVkj78UKQnG: 60/60 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011506, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013191000000000001, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001259, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001442, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001168, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0016385, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001226, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.00134, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011658, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013277999999999999, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011821000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0014001, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012303, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013468, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001238, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001315, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011991, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0015296, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012686000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013606000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011834, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012824000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012115, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0015875, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013469, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0016079, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011716, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013916000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013136, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0014651000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013452, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0015262000000000001, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012028, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0014198, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011816, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013761000000000001, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013335, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0016935, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001156, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001195, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011528, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0015103, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012116000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0013996000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011606000000000001, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0014896000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001307, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0015195, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001183, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001402, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011695, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001309, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011775, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001407, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0011601, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0014601000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012329, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.0012709000000000002, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001281, "note": "sync: 1/1 ok"}
+{"phase": "latency_haiku:latency", "cost": 0.001493, "note": "sync: 1/1 ok"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_013A5BrtwNGAwbBLREBL6ubT n=6 model=claude-sonnet-5-5 phase=check_sonnet:quality", "batch_id": "msgbatch_013A5BrtwNGAwbBLREBL6ubT"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_01XsCuiGDkd7CN4cXQkitTn2 n=6 model=claude-sonnet-5-5 phase=check_sonnet:quality", "batch_id": "msgbatch_01XsCuiGDkd7CN4cXQkitTn2"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_01MBJTtcnomLon6pCwiaPBNi n=6 model=claude-sonnet-5-5 phase=check_sonnet:quality", "batch_id": "msgbatch_01MBJTtcnomLon6pCwiaPBNi"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_014cWj2amQc82FnaMzf5yjSr n=2 model=claude-sonnet-5-5 phase=check_sonnet:quality", "batch_id": "msgbatch_014cWj2amQc82FnaMzf5yjSr"}
+{"phase": "check_sonnet:quality", "cost": 0.142246, "note": "msgbatch_013A5BrtwNGAwbBLREBL6ubT: 6/6 ok"}
+{"phase": "check_sonnet:quality", "cost": 0.14582900000000001, "note": "msgbatch_01XsCuiGDkd7CN4cXQkitTn2: 6/6 ok"}
+{"phase": "check_sonnet:quality", "cost": 0.14812, "note": "msgbatch_01MBJTtcnomLon6pCwiaPBNi: 6/6 ok"}
+{"phase": "check_sonnet:quality", "cost": 0.047884, "note": "msgbatch_014cWj2amQc82FnaMzf5yjSr: 2/2 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0045796000000000005, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00010530000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.005170699999999999, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0001134, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0049567, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0001134, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0053926, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011080000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0045836, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00010530000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0049362, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0001134, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.005027900000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011460000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0050427, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011140000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0045821, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00010530000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0049436, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011280000000000002, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.005281900000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011460000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0053755, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00011020000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0045751, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.00010530000000000001, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0048003, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.000114, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.0050408, "note": "sync: 1/1 ok"}
+{"phase": "h2_latency_haiku:latency", "cost": 0.000114, "note": "sync: 1/1 ok"}
+{"phase": "batch_submitted", "cost": 0.0, "note": "msgbatch_015gPemLBYXdjQP3X4vNdify n=20 model=claude-haiku-5-5 phase=h2_outdsl_haiku:quality", "batch_id": "msgbatch_015gPemLBYXdjQP3X4vNdify"}
+{"phase": "h2_outdsl_haiku:quality", "cost": 0.02649935, "note": "msgbatch_015gPemLBYXdjQP3X4vNdify: 20/20 ok"}
