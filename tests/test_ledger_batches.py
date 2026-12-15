@@ -181,3 +181,23 @@ def test_count_only_backend_refuses_generation():
         be.complete(Request(system="s", messages=[{"role": "user", "content": "x"}]), "claude-haiku-5-5", {})
     with pytest.raises(RuntimeError, match="count-only"):
         be.submit({}, "claude-haiku-5-5", {})
+
+
+def test_mark_settled_reads_cost_from_ledger_and_leaves_ledger_unchanged(tmp_path):
+    from ctxfrontier.batches import BatchRegistry
+    from ctxfrontier.cli import main
+    tr = CostTracker(4.5, 5.0, tmp_path / "ledger-anthropic.jsonl")
+    reg = BatchRegistry(tmp_path / "batches-anthropic.jsonl", tr)
+    reg.record_submitted("msgbatch_X", "m", "p", ["k"])
+    tr.record("p", 0.42, "batch msgbatch_X: 1/1 ok")
+    before = (tmp_path / "ledger-anthropic.jsonl").read_text()
+    assert main(["mark-settled", "--cache", str(tmp_path), "--batch-id", "msgbatch_X", "--note", "n"]) == 0
+    assert (tmp_path / "ledger-anthropic.jsonl").read_text() == before
+    r = BatchRegistry(tmp_path / "batches-anthropic.jsonl")
+    assert r.settled["msgbatch_X"] == pytest.approx(0.42)
+    assert main(["mark-settled", "--cache", str(tmp_path), "--batch-id", "msgbatch_Y", "--note", "n"]) == 1
+
+
+def test_stop_is_locked_at_ledger_total():
+    from ctxfrontier.cli import AUTO_STOP, HARD_CAP
+    assert AUTO_STOP == HARD_CAP == 6.900215

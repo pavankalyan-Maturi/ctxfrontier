@@ -60,8 +60,8 @@ class RunConfig:
     mode: str = "quality"            # quality | latency
     repeats: int = 1
     split: str = "test"
-    stop_at: float = 7.16
-    hard_cap: float = 7.16
+    stop_at: float = 6.900215
+    hard_cap: float = 6.900215
     min_batch: int = 20
     concurrency: int = 4
     out_dir: str = "results"

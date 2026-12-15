@@ -23,9 +23,9 @@ on:
         type: string
         default: all
       budget:
-        description: "Auto-stop in USD for cumulative spend (clamped to 7.16)"
+        description: "Auto-stop in USD for cumulative spend (clamped to 6.900215 = ledger total; no further spend)"
         type: string
-        default: "7.16"
+        default: "6.900215"
       cells:
         description: "Optional: only these cells, strategy@size[@output_mode] comma list, e.g. full:csv@800,schema@800"
         type: string
@@ -75,8 +75,8 @@ jobs:
           if not all(x in ok for x in w.split(",")):
               sys.exit(f"unknown workload in {w!r}")
           b = float(os.environ["BUDGET"])
-          if not 0 < b <= 7.16:
-              sys.exit("budget must be in (0, 7.16]")
+          if not 0 < b <= 6.900215:
+              sys.exit("budget must be in (0, 6.900215]")
           c = os.environ["CELLS"].strip()
           if c and not re.fullmatch(r"[a-z]+(:[a-z0-9]+)?@\d+(@[a-z]+)?(,[a-z]+(:[a-z0-9]+)?@\d+(@[a-z]+)?)*", c):
               sys.exit(f"bad cells {c!r}")

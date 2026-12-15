@@ -1,0 +1,52 @@
+name: registry maintenance (free, no API calls)
+run-name: "mark batch settled: ${{ inputs.batch_id }}"
+# Manual only. Uses NO secrets and makes NO API calls. Marks a batch as settled in
+# the batch registry when its cost is already in the spend ledger (the cost is read
+# from the ledger; the ledger is not changed), then saves the cache under a new key.
+on:
+  workflow_dispatch:
+    inputs:
+      batch_id:
+        description: "msgbatch_... ID"
+        type: string
+        required: true
+      note:
+        description: "Why it is being marked settled"
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ctxfrontier-spend      # shares the ledger and registry with the spending workflows
+  cancel-in-progress: false
+jobs:
+  mark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Restore ledger and batch registry
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ctxfrontier-
+      - name: Mark settled
+        env:
+          BID: ${{ inputs.batch_id }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          python -c "import os,re,sys; sys.exit(0 if re.fullmatch(r'msgbatch_[A-Za-z0-9]+', os.environ['BID']) else 'bad batch id')"
+          python -m ctxfrontier mark-settled --cache .cache/ctxfrontier --batch-id "$BID" --note "$NOTE"
+      - name: Save ledger and batch registry
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/ctxfrontier
+          key: ctxfrontier-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Spend ledger and batch status
+        run: python -m ctxfrontier ledger-show --cache .cache/ctxfrontier

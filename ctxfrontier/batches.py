@@ -65,9 +65,12 @@ class BatchRegistry:
             self.tracker.record("batch_submitted", 0.0, f"{batch_id} n={len(keys)} model={model} phase={phase}",
                                 batch_id=batch_id)
 
-    def record_settled(self, batch_id: str, cost: float) -> None:
-        self._append({"event": "settled", "batch_id": batch_id, "cost": cost,
-                      "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    def record_settled(self, batch_id: str, cost: float, note: str | None = None) -> None:
+        rec = {"event": "settled", "batch_id": batch_id, "cost": cost,
+               "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        if note:
+            rec["note"] = note
+        self._append(rec)
         self.settled[batch_id] = cost
 
     def get(self, batch_id: str) -> dict | None:

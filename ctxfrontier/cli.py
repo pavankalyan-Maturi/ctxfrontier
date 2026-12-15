@@ -11,9 +11,10 @@ import logging
 import sys
 from pathlib import Path
 
-AUTO_STOP = 7.16   # hard ceiling for the auto-stop; inputs above it are clamped
-                   # (raised 2026-12-15 from 4.50 by the owner: ledger $6.16 + $1.00 for runs A, B, C2)
-HARD_CAP = 7.16    # absolute cap; equal to the stop so nothing may settle past it
+AUTO_STOP = 6.900215  # hard ceiling for the auto-stop; inputs above it are clamped.
+                      # 2026-12-15, owner: set to the ledger total after the last run, so any
+                      # paid request (reservation > $0) is refused. Was 4.50, then 7.16.
+HARD_CAP = 6.900215   # absolute cap; equal to the stop
 
 
 def _cfg(args):
@@ -247,6 +248,32 @@ def cmd_smoke(args):
                       "ttft_s": resp.ttft_s, "cost_usd": resp.cost_usd, "ledger_total_usd": round(tr.spent, 6)}))
 
 
+def cmd_mark_settled(args) -> int:
+    """Record a batch as settled in the registry WITHOUT touching the spend ledger.
+    For a batch whose cost is already in the ledger but whose settle event was never
+    written (main_haiku, 2026-12-14). The cost is read from the ledger, not typed in."""
+    import json
+    from .batches import BatchRegistry
+    cache = Path(args.cache)
+    reg = BatchRegistry(cache / "batches-anthropic.jsonl")
+    bid = args.batch_id
+    if bid not in reg.submitted:
+        print(f"::error::{bid} is not in the registry"); return 1
+    if reg.is_settled(bid):
+        print(f"{bid} already settled ${reg.settled[bid]:.6f}; nothing to do"); return 0
+    cost = 0.0
+    for line in (cache / "ledger-anthropic.jsonl").read_text().splitlines():
+        if line.strip():
+            r = json.loads(line)
+            if r.get("phase") != "batch_submitted" and bid in (r.get("note") or ""):
+                cost += r["cost"]
+    if cost <= 0:
+        print(f"::error::no ledger cost found for {bid}; refusing"); return 1
+    reg.record_settled(bid, cost, note=args.note)
+    print(f"{bid} marked settled ${cost:.6f} (from the ledger; ledger unchanged). note: {args.note}")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser("ctxfrontier")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -288,12 +315,17 @@ def main(argv=None):
     s.add_argument("--ids", required=True, help="comma list of msgbatch_... IDs")
     s.add_argument("--cache", default=".cache/ctxfrontier")
     s.add_argument("--deadline-min", type=float)
+    s = sub.add_parser("mark-settled")
+    s.add_argument("--batch-id", required=True)
+    s.add_argument("--note", required=True)
+    s.add_argument("--cache", default=".cache/ctxfrontier")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(message)s")
     return {"plan": cmd_plan, "run": cmd_run, "report": cmd_report, "smoke": cmd_smoke,
             "ledger-guard": cmd_ledger_guard, "ledger-show": cmd_ledger_show,
-            "resume-batches": cmd_resume_batches, "token-audit": cmd_token_audit}[args.cmd](args)
+            "resume-batches": cmd_resume_batches, "token-audit": cmd_token_audit,
+            "mark-settled": cmd_mark_settled}[args.cmd](args)
 
 
 if __name__ == "__main__":
