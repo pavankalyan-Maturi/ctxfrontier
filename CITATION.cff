@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use CtxFrontier or its results, please cite it as below."
+title: "CtxFrontier: a benchmark for the size, latency and quality of agent context representations"
+type: software
+authors:
+  - family-names: "Maturi"
+    given-names: "Pavankalyan"
+version: "0.1.0"
+date-released: "2026-12-15"
+license: MIT
+repository-code: "https://github.com/pavankalyan-Maturi/ctxfrontier"
+keywords:
+  - agents
+  - context engineering
+  - benchmark
+  - tabular question answering
+  - latency
+  - large language models
+abstract: >-
+  CtxFrontier holds agent workloads fixed and varies only how the context is
+  represented, measuring input and output tokens, time to first token,
+  end-to-end latency and accuracy with Wilson intervals. First results on
+  Claude Haiku 5.5 and Sonnet 5.5: at 800 rows, a schema card plus a
+  harness-executed JSON query beat pasting raw CSV by 60 points on questions
+  the query language can express, and scored 0/10 (mostly abstaining) on
+  questions it cannot; answering with IDs instead of prose halved end-to-end
+  latency.
+preferred-citation:
+  type: report
+  title: "Describe the Table, Don't Paste It, If Your Query Language Can Ask the Question: Schema Cards, Raw CSV and Output Form in CtxFrontier"
+  authors:
+    - family-names: "Maturi"
+      given-names: "Pavankalyan"
+  year: 2026
+  status: preprint
+  url: "https://github.com/pavankalyan-Maturi/ctxfrontier"

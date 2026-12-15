@@ -71,4 +71,4 @@ It is not a model leaderboard, and its tree and compression strategies are lexic
 
 ## Try it, break it, add to it
 
-The repo, the technical report and the research notes behind every claim are open under Apache-2.0. If you have a context strategy you believe in, write the class, run the workflow and send the frontier plot. If one of my eight bets is wrong, I want to know which one, and by how much.
+The repo, the technical report and the research notes behind every claim are open: code under MIT, text and run outputs under CC BY 4.0. If you have a context strategy you believe in, write the class, run the workflow and send the frontier plot. If one of my eight bets is wrong, I want to know which one, and by how much.

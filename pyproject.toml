@@ -7,7 +7,7 @@ name = "ctxfrontier"
 version = "0.1.0"
 description = "CtxFrontier: how context representations trade off size, latency and quality on agent workloads"
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = ["anthropic>=2.20", "matplotlib>=3.8"]
 
