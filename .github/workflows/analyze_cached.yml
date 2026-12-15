@@ -14,7 +14,7 @@ on:
       config:
         description: "Config to audit and replay"
         type: choice
-        options: [main_haiku, latency_haiku, check_sonnet]
+        options: [main_haiku, latency_haiku, check_sonnet, h2_clean_haiku]
         default: main_haiku
 permissions:
   contents: read
@@ -64,6 +64,16 @@ jobs:
           python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv full:json 50 200 800
           python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv rag:8 50 200 800
           python scripts/compare_arms.py configs/main_haiku.toml .cache/ctxfrontier full:csv schema 2000
+      - name: Per-cell metrics of the paid runs (accuracy CI, truncation, tokens, latency)
+        run: |
+          dirs=$(for c in h2_clean_haiku latency_haiku check_sonnet; do [ -f ".cache/ctxfrontier/results/$c/run_meta.json" ] && echo ".cache/ctxfrontier/results/$c"; done)
+          if [ -n "$dirs" ]; then python scripts/cell_metrics.py $dirs; fi
+      - name: Raw results for the repo (outcomes, call logs, run meta, ledger; no prompts or keys)
+        run: |
+          cd .cache/ctxfrontier
+          files=$(ls results/*/outcomes.jsonl results/*/calls.jsonl results/*/run_meta.json ledger-*.jsonl batches-*.jsonl 2>/dev/null)
+          tar czf /tmp/raw.tgz $files
+          echo "RAW_TGZ_BEGIN"; base64 -w 0 /tmp/raw.tgz; echo; echo "RAW_TGZ_END"
       - name: Upload analysis
         if: always()
         uses: actions/upload-artifact@v4
