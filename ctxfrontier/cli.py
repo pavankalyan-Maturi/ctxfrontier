@@ -11,7 +11,9 @@ import logging
 import sys
 from pathlib import Path
 
-AUTO_STOP = 4.50   # hard ceiling for the auto-stop; inputs above it are clamped
+AUTO_STOP = 7.16   # hard ceiling for the auto-stop; inputs above it are clamped
+                   # (raised 2026-12-15 from 4.50 by the owner: ledger $6.16 + $1.00 for runs A, B, C2)
+HARD_CAP = 7.16    # absolute cap; equal to the stop so nothing may settle past it
 
 
 def _cfg(args):
@@ -19,6 +21,7 @@ def _cfg(args):
     over = {"backend": args.backend, "out_dir": args.out, "cache_dir": args.cache}
     cfg = RunConfig.load(args.config, **over)
     cfg.stop_at = min(float(args.budget) if args.budget else cfg.stop_at, AUTO_STOP)
+    cfg.hard_cap = HARD_CAP
     return cfg
 
 
@@ -120,13 +123,13 @@ def cmd_ledger_guard(args):
     """Fail closed before any paid phase if no spend ledger was restored.
 
     actions/cache can miss (eviction after 7 days unused, a new branch, a failed
-    save). Without the ledger the $4.50 auto-stop would restart from $0, so a
+    save). Without the ledger the auto-stop would restart from $0, so a
     paid run is refused unless the caller states the prior spend explicitly."""
     from .budget import CostTracker
     led = _ledger_path(args.cache)
     prior = (args.prior_spend or "").strip()
     if led.exists():
-        t = CostTracker(AUTO_STOP, 5.0, led)
+        t = CostTracker(AUTO_STOP, HARD_CAP, led)
         print(f"ledger restored: {led} total ${t.spent:.6f}")
         if prior:
             print(f"::notice::ledger found, so prior_spend_usd={prior} is ignored (no double count)")
@@ -139,7 +142,7 @@ def cmd_ledger_guard(args):
     if not 0 <= v <= 5.0:
         print("::error::prior_spend_usd must be between 0 and 5.0")
         return 1
-    t = CostTracker(AUTO_STOP, 5.0, led)
+    t = CostTracker(AUTO_STOP, HARD_CAP, led)
     t.record("prior_spend_seed", v, "seeded from workflow input prior_spend_usd on a ledger cache miss")
     print(f"::warning::ledger cache miss; seeded new ledger with prior spend ${v:.6f}")
     return 0
@@ -189,7 +192,7 @@ def cmd_resume_batches(args):
     from .budget import CostTracker
     from .cache import DiskCache
     cache_root = Path(args.cache)
-    tr = CostTracker(AUTO_STOP, 5.0, _ledger_path(args.cache))
+    tr = CostTracker(AUTO_STOP, HARD_CAP, _ledger_path(args.cache))
     reg = BatchRegistry(cache_root / "batches-anthropic.jsonl", tracker=tr)
     ids = [x.strip() for x in args.ids.split(",") if x.strip()]
     unknown = [b for b in ids if reg.get(b) is None]
@@ -234,7 +237,7 @@ def cmd_smoke(args):
     from .pricing import upper_bound_cost
     from .types import Request
     model = args.model
-    tr = CostTracker(AUTO_STOP, 5.0, Path(args.cache) / "ledger-anthropic.jsonl")
+    tr = CostTracker(AUTO_STOP, HARD_CAP, Path(args.cache) / "ledger-anthropic.jsonl")
     req = Request(system="Reply with one word.", messages=[{"role": "user", "content": "Say OK."}], max_tokens=16)
     ub = upper_bound_cost(model, 50, 16, batch=False)
     tr.reserve(ub)

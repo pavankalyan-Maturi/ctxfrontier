@@ -3,7 +3,7 @@ run-name: "benchmark ${{ inputs.config }}${{ inputs.dry_run && ' (dry run, no sp
 # Manual only. Reads the key from the repository secret BENCH_ANTHROPIC_KEY and
 # passes it to the harness as the env var BENCH_ANTHROPIC_KEY; it is never printed.
 # Spend is tracked in a ledger kept in the Actions cache together with the response
-# cache, so the $4.50 auto-stop applies across ALL runs of this workflow, and a
+# cache, so the auto-stop applies across ALL runs of this workflow, and a
 # re-run only pays for requests it has not already made. Cache entries are
 # immutable, so every run (and every re-run attempt) saves under its own key and
 # restores the newest by prefix. If no ledger is restored, paid steps refuse to
@@ -23,9 +23,13 @@ on:
         type: string
         default: all
       budget:
-        description: "Auto-stop in USD for cumulative spend (clamped to 4.50)"
+        description: "Auto-stop in USD for cumulative spend (clamped to 7.16)"
         type: string
-        default: "4.50"
+        default: "7.16"
+      cells:
+        description: "Optional: only these cells, strategy@size[@output_mode] comma list, e.g. full:csv@800,schema@800"
+        type: string
+        default: ""
       dry_run:
         description: "Only print the plan and cost estimate"
         type: boolean
@@ -62,6 +66,7 @@ jobs:
           WORKLOADS: ${{ inputs.workloads }}
           BUDGET: ${{ inputs.budget }}
           PRIOR: ${{ inputs.prior_spend_usd }}
+          CELLS: ${{ inputs.cells }}
         run: |
           python - <<'PY'
           import os, re, sys
@@ -70,8 +75,11 @@ jobs:
           if not all(x in ok for x in w.split(",")):
               sys.exit(f"unknown workload in {w!r}")
           b = float(os.environ["BUDGET"])
-          if not 0 < b <= 4.50:
-              sys.exit("budget must be in (0, 4.50]")
+          if not 0 < b <= 7.16:
+              sys.exit("budget must be in (0, 7.16]")
+          c = os.environ["CELLS"].strip()
+          if c and not re.fullmatch(r"[a-z]+(:[a-z0-9]+)?@\d+(@[a-z]+)?(,[a-z]+(:[a-z0-9]+)?@\d+(@[a-z]+)?)*", c):
+              sys.exit(f"bad cells {c!r}")
           p = os.environ["PRIOR"].strip()
           if p and not re.fullmatch(r"\d+(\.\d+)?", p):
               sys.exit("prior_spend_usd must be a plain number or empty")
@@ -89,7 +97,8 @@ jobs:
           CONFIG: ${{ inputs.config }}
           WORKLOADS: ${{ inputs.workloads }}
           BUDGET: ${{ inputs.budget }}
-        run: python -m ctxfrontier plan "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" --backend anthropic
+          CELLS: ${{ inputs.cells }}
+        run: python -m ctxfrontier plan "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" --backend anthropic ${CELLS:+--cells "$CELLS"}
       - name: Run benchmark
         if: ${{ !inputs.dry_run }}
         env:
@@ -97,13 +106,14 @@ jobs:
           CONFIG: ${{ inputs.config }}
           WORKLOADS: ${{ inputs.workloads }}
           BUDGET: ${{ inputs.budget }}
+          CELLS: ${{ inputs.cells }}
         run: |
           set -o pipefail   # without it, tee hides a failed or aborted run
           # --count-tokens: trim the plan with exact token counts (free endpoint) before sending.
           # Stop waiting on batches after 320 min so the cache, ledger and batch IDs are
           # saved before the 350-min job timeout; pending batches go to resume_batches.
           python -m ctxfrontier -v run "configs/${CONFIG}.toml" --workloads "$WORKLOADS" --budget "$BUDGET" \
-            --backend anthropic --out .cache/ctxfrontier/results --batch-deadline-min 320 --count-tokens 2>&1 | tee run.log
+            --backend anthropic --out .cache/ctxfrontier/results --batch-deadline-min 320 --count-tokens ${CELLS:+--cells "$CELLS"} 2>&1 | tee run.log
       - name: Save response cache, spend ledger and results
         if: ${{ always() && !inputs.dry_run }}
         uses: actions/cache/save@v4
