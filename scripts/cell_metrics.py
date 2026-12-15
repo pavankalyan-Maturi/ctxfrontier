@@ -55,12 +55,15 @@ for d in map(Path, sys.argv[1:]):
               f"{f(quantile(la, .5), 2) if la else '-'} / {f(quantile(la, .95), 2) if la else '-'} |")
     arms = defaultdict(dict)
     for (s, size, m), rs in cells.items():
-        arms[size][(s, m)] = {r["item_id"]: r for r in rs}
+        # H5 pairs share a stem: w1-test-200-0-ids / w1-test-200-0-prose
+        arms[size][(s, m)] = {r["item_id"].removesuffix(f"-{m}"): r for r in rs}
     for size, a in arms.items():
         if len(a) != 2:
             continue
         (ka, A), (kb, B) = sorted(a.items(), key=lambda kv: str(kv[0]), reverse=True)
         ids = sorted(set(A) & set(B))
+        if not ids:
+            continue
         for key in ("correct", "input_tokens", "output_tokens", "latency_s", "ttft_s"):
             xa, xb = [A[i].get(key) for i in ids], [B[i].get(key) for i in ids]
             if any(x is None for x in xa + xb) or (key in ("latency_s", "ttft_s") and meta["mode"] != "latency"):
