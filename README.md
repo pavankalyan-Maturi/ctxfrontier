@@ -23,7 +23,14 @@ It reports a Pareto frontier per workload, so the answer to "which context strat
 
 Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over items). By question type, raw CSV got 8/8 lookups, 0/8 counts, 0/7 sums and 4/7 argmax; the schema arm got all of them. The gap is entirely on aggregate questions (raw CSV 4/22, 0.18 [0.07, 0.39], vs 22/22). The schema arm's query language has exactly the operators these four question types need, so its 1.00 is an upper bound. The schema arm used 1.8% of the input tokens and 7% of the output tokens. On claude-sonnet-5-5 (10 questions per arm, same cap, no truncation) the result is the same: 0.40 [0.17, 0.69] vs 1.00 [0.72, 1.00], paired +0.60 [+0.30, +0.90], output 382 vs 52 tokens.
 
-Latency was not measured for H2 in these runs (they used the Batch API). The 15× drop in output tokens bounds decode time but is not a latency measurement.
+**H2 latency** (`h2_latency_haiku`, a separate sequential streaming run on Haiku: same design, 15 distinct questions per arm, cap 2,000, no truncation, from a GitHub-hosted runner):
+
+| arm | accuracy [Wilson 95%] | TTFT p50 / p95 | total latency p50 / p95 |
+|---|---|---|---|
+| raw CSV | 0.33 [0.15, 0.58] | 0.44 / 0.53 s | 3.37 / 6.01 s |
+| schema card + harness-run query | 1.00 [0.80, 1.00] | 0.38 / 0.52 s | 0.51 / 0.68 s |
+
+Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (about 0.17× the time); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run.
 
 **2,000 rows (the pre-registered size, from `main_haiku`) is not a clean test.** Output caps differed (400 for raw CSV, 300 for schema), 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens, above Haiku's 100K price tier. As scored, schema 1.00 vs raw CSV 0.27, but that gap is confounded by truncation and is not reported as an H2 effect. The 101 raw-CSV answers that finished scored 0.96; they skew toward short-answer questions, so that is not an unbiased estimate either.
 

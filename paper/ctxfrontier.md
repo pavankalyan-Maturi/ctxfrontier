@@ -132,7 +132,14 @@ Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over i
 
 The whole H2 gap comes from aggregate questions: on lookups both arms are perfect. Because the harness computes the aggregate exactly once the query is right, the schema arm measures whether the model can write the right query, while the raw-CSV arm measures whether it can count and add over 800 rows in its head. That is the practical comparison H2 is about, but the 1.00 also reflects a query language whose operators match the four question types.
 
-Latency was not measured for H2 in these runs (they used the Batch API). The 15× drop in output tokens bounds decode time but is not a latency measurement.
+**H2 latency** (`h2_latency_haiku`, a separate sequential streaming run on Haiku: same design, 15 distinct questions per arm, cap 2,000, no truncation, from a GitHub-hosted runner):
+
+| arm | accuracy [Wilson 95%] | TTFT p50 / p95 | total latency p50 / p95 |
+|---|---|---|---|
+| raw CSV | 0.33 [0.15, 0.58] | 0.44 / 0.53 s | 3.37 / 6.01 s |
+| schema card + harness-run query | 1.00 [0.80, 1.00] | 0.38 / 0.52 s | 0.51 / 0.68 s |
+
+Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (about 0.17× the time); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run.
 
 **2,000 rows (the pre-registered size, from `main_haiku`) is not a clean test.** Output caps differed (400 for raw CSV, 300 for schema), 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens, above Haiku's 100K price tier. As scored, schema 1.00 vs raw CSV 0.27, but that gap is confounded by truncation and is not reported as an H2 effect. The 101 raw-CSV answers that finished scored 0.96; they skew toward short-answer questions, so that is not an unbiased estimate either.
 
@@ -167,12 +174,12 @@ The mock report (`results/mock_pilot/report/`) prints every verdict as "harness 
 
 # 8. Limitations
 
-- **Small samples.** The clean H2 run has 30 questions per arm on Haiku and 10 on Sonnet; H5 has 30 pairs. The H2 gap is large enough to separate, but per-type cells have 2 to 8 questions, and H5's accuracy comparison is inconclusive at this n.
+- **Small samples.** The clean H2 run has 30 questions per arm on Haiku and 10 on Sonnet, the H2 latency run 15; H5 has 30 pairs. The H2 gap is large enough to separate, but per-type cells have 2 to 8 questions, and H5's accuracy comparison is inconclusive at this n.
 - **Synthetic tables.** W1 uses one generated orders table with regular columns and no missing or messy values. Real tables would be harder for both arms, and especially for writing a correct query.
 - **Query language matched to the questions.** The `schema` arm's JSON DSL has exactly the operators the four W1 question types need, and it is not general code execution. Its 1.00 is an upper bound for "schema card plus query" and would likely drop with open-ended questions or a general-purpose language.
 - **Single provider.** Two Anthropic models (Haiku 5.5, and Sonnet 5.5 on 10 questions per arm). Transfer to other providers or open models is untested.
 - **H3 and H4 not run.** H4 has no real data. H3's W2 summary cells were never answered; only a W4 half exists in the overspent main run and is not reported. H1 and H6 to H8 have data from that run but are not reported in this draft, because its generator repeated questions and its output caps differed between arms.
-- **Batch latency not measured.** The clean H2 runs used the Batch API, so H2 has no latency result; only H5 was timed. Fewer output tokens bound decode time but are not a latency measurement.
+- **Batch latency not measured.** The Batch API runs (clean H2 on Haiku and Sonnet) have no latency. H2 latency comes from a separate sequential Haiku run with 15 questions per arm, and there is no Sonnet latency.
 - **Latency on hosted runners.** Timed runs execute on GitHub-hosted runners, which add network latency that varies between runs, runners and times of day. Latency numbers are comparable only within one run, never across runs or with other machines. Token counts and accuracy are unaffected.
 - **2,000-row truncation.** In the main run the pre-registered 2,000-row H2 cell gave raw CSV a 400-token output cap and the schema arm 300; 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens. Its 1.00 vs 0.27 is not reported as an effect, and the clean test was moved to 800 rows. H2 at 2,000 rows remains untested under equal caps.
 - **Budget overrun.** The plan allowed $4.00 at worst under a $4.50 stop; the main run cost $6.16 by itself, and total spend to date is $6.80. Cause: the planner estimated tokens as characters/3, but CSV tokenizes at 1.90 times that, so each 2,000-row CSV prompt was about 113K tokens, past Haiku 5.5's 100K-token tier, where input and output are both priced 5 times higher ($0.50 vs $0.10 per million input tokens; Anthropic, Pricing, accessed 2026-12-15; encoded in `ctxfrontier/pricing.py`, line 14). Those 199 calls cost $5.68, 92% of the run, and the run was sent as one batch reserved against the low estimate, so the stop could not intervene. Fix: every request is now counted exactly with the free token-counting endpoint before sending, prompts above 95K tokens are refused (`MAX_ACTUAL_TOKENS`, `ctxfrontier/runner.py` line 37), each request is priced at its exact input plus its full output cap, batches are sent in chunks of at most $0.25 (`CHUNK_USD`, same file, line 38) that are each reserved against the stop before submission, and results are written to the ledger before the cap is checked.
