@@ -1,6 +1,6 @@
 # H2 latency on Claude Haiku 5.5: raw CSV vs schema card at 800 rows, synchronous
-# streaming calls one at a time (TTFT and total time, including the schema arm's
-# second round). Added 2026-12-15: the clean H2 run used the Batch API, so it has
+# streaming calls one at a time (TTFT and total time; the schema arm is one call,
+# its query is executed by the harness). Added 2026-12-15: the clean H2 run used the Batch API, so it has
 # no latency. Same design as h2_clean_haiku (equal 2,000-token cap, distinct
 # questions, lookup/count/sum/argmax), 15 questions per arm.
 # GitHub-hosted runners add network variance: compare latency only within one run.

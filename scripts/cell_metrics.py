@@ -53,6 +53,24 @@ for d in map(Path, sys.argv[1:]):
               f"{mean(out):,.0f} / {quantile(out, .5):,.0f} | "
               f"{f(quantile(tt, .5), 2) if tt else '-'} / {f(quantile(tt, .95), 2) if tt else '-'} | "
               f"{f(quantile(la, .5), 2) if la else '-'} / {f(quantile(la, .95), 2) if la else '-'} |")
+    kinds = defaultdict(list)
+    for o in outs:
+        if o["params"].get("output_mode") == "plain":
+            kinds[(o["strategy"], o["params"].get("size"), o["params"].get("qtype"))].append(o["correct"])
+    if kinds:
+        print("\nBy question type (plain-answer cells):\n")
+        print("| strategy | rows | question type | correct / n | acc [95% CI] |")
+        print("|---|---|---|---|---|")
+        groups = defaultdict(list)
+        for (st, size, qt), v in kinds.items():
+            groups[(st, size, qt)] = v
+            if qt != "lookup":
+                groups[(st, size, "count+sum+argmax")] += v
+        order = ["lookup", "count", "sum", "argmax", "count+sum+argmax"]
+        for k in sorted(groups, key=lambda k: (k[1] or 0, k[0], order.index(k[2]) if k[2] in order else 9)):
+            v = groups[k]
+            lo, hi = wilson(sum(v), len(v))
+            print(f"| {k[0]} | {k[1]} | {k[2]} | {sum(v):.0f} / {len(v)} | {sum(v) / len(v):.2f} [{lo:.2f}, {hi:.2f}] |")
     arms = defaultdict(dict)
     for (s, size, m), rs in cells.items():
         # H5 pairs share a stem: w1-test-200-0-ids / w1-test-200-0-prose

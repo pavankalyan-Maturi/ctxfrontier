@@ -7,7 +7,7 @@ licence: CC BY 4.0 (text), Apache-2.0 (code)
 
 # Abstract
 
-Agents rebuild their context on every model call, and the way that context is represented decides three things at once: how many tokens are billed and held in memory, how long the user waits, and whether the answer is correct. Existing evaluations usually fix the representation and vary the model, or vary one technique on one workload. We present **CtxFrontier**, an open benchmark in the spirit of YCSB that holds five agent workloads fixed (tabular QA, multi-turn support chat, multi-hop documents, a tool-using agent and a three-agent handoff) and varies only the context representation through a common `ContextStore` interface. Eleven strategies are included, from raw context in four table formats to schema cards with harness-executed queries, BM25 retrieval, a navigable index, rolling summaries, typed state slots, lexical compression and cache-aware layout. For each workload and size we report accuracy with Wilson intervals, billed input and output tokens, calls per question, cost, time to first token and end-to-end latency, and the Pareto frontier over tokens and accuracy. We pre-register eight falsifiable hypotheses with thresholds. The harness, a budget-capped runner (total planned spend about $2.80 at list prices, $4.00 at worst, hard stop at $4.50) and GitHub Actions workflows are released. **First model results (Section 7) cover H2 and H5.** At 800 rows, a schema card with a harness-executed query answered all 30 questions correctly against 0.40 for raw CSV, using 1.8% of the input tokens (paired +0.60 [+0.43, +0.77]; the same on Sonnet). Returning IDs instead of restating rows halved end-to-end latency but cut output tokens 3.4×, short of the pre-registered 5×. The 2,000-row H2 cell was confounded by output truncation and is not reported as an effect. Other hypotheses are pending.
+Agents rebuild their context on every model call, and the way that context is represented decides three things at once: how many tokens are billed and held in memory, how long the user waits, and whether the answer is correct. Existing evaluations usually fix the representation and vary the model, or vary one technique on one workload. We present **CtxFrontier**, an open benchmark in the spirit of YCSB that holds five agent workloads fixed (tabular QA, multi-turn support chat, multi-hop documents, a tool-using agent and a three-agent handoff) and varies only the context representation through a common `ContextStore` interface. Eleven strategies are included, from raw context in four table formats to schema cards with harness-executed queries, BM25 retrieval, a navigable index, rolling summaries, typed state slots, lexical compression and cache-aware layout. For each workload and size we report accuracy with Wilson intervals, billed input and output tokens, calls per question, cost, time to first token and end-to-end latency, and the Pareto frontier over tokens and accuracy. We pre-register eight falsifiable hypotheses with thresholds. The harness, a budget-capped runner and GitHub Actions workflows are released; the first runs overspent their plan ($6.80 against $4.00 at worst), and Section 8 gives the cause and the fix. **First model results (Section 7) cover H2 and H5.** At 800 rows, a schema card with a harness-executed query answered all 30 questions correctly against 0.40 for raw CSV, using 1.8% of the input tokens (paired +0.60 [+0.43, +0.77]; the same on Sonnet). Returning IDs instead of restating rows halved end-to-end latency but cut output tokens 3.4×, short of the pre-registered 5×. The 2,000-row H2 cell was confounded by output truncation and is not reported as an effect. Other hypotheses are pending.
 
 # 1. Introduction
 
@@ -61,7 +61,7 @@ A strategy implements `insert`, optional `evict` / `compress`, `answer` and (for
 | `lingua:r` / `lingua_qi:r` | keep ratio r of tokens by query-aware / query-independent lexical scores | 1 | lexical stand-in for LLMLingua; only `_qi` is cacheable |
 | `summary:k` | rolling model-written summary every k units plus recent units | 1 + folds | log compaction |
 | `typed` | typed key/value slots, newest wins, plus last 6 raw units | 1 | W4, W5 only |
-| `schema` | schema card; model writes a query in a small JSON DSL, the harness executes it | 2 | W1 only; "schema plus code" |
+| `schema` | schema card (row count, column types, numeric ranges, distinct values of low-cardinality columns, 3 sample rows); the model writes one query in a small JSON DSL (filters plus `value`, `count`, `sum`, `list`, `argmax_sum`) and the harness executes it on the full table | 1 | W1 only. A sandboxed query language, **not general code execution**; its operators cover exactly the W1 question types |
 
 # 5. Measurement protocol
 
@@ -86,7 +86,7 @@ Thresholds were fixed before any real data. A verdict is SUPPORTED or REFUTED on
 | id | hypothesis | test | prior evidence |
 |---|---|---|---|
 | H1 | CSV uses ≤ 60% of JSON's input tokens with accuracy within 5 points (W1, all sizes) | paired diff per size | format effects reported by 2305.13062, 2310.10358, 2411.10541 |
-| H2 | At 2,000 rows, schema plus harness-executed query is non-inferior (−5 points) to raw CSV; report the crossover size | paired diff; crossover N | 2510.14808, 2611.32006 |
+| H2 | At 2,000 rows, schema card plus harness-executed JSON query is non-inferior (−5 points) to raw CSV; report the crossover size | paired diff; crossover N | 2510.14808, 2611.32006 |
 | H3 | At the longest chat, a rolling summary is within 10 points of full context at ≤ 50% of its tokens (W2); typed slots are non-inferior to full at ≤ 25% of tokens (W4) | paired diff | 2508.21433, 2505.06120 |
 | H4 | A typed JSON handoff is non-inferior to a summary handoff and uses fewer tokens (W5) | paired diff | 2606.05304, 2612.04274 |
 | H5 | Returning IDs instead of restating rows cuts output tokens ≥ 5× and is at most 5 points less accurate, and lowers latency | paired diff; token ratio; latency p50 | Aider edit formats; 2510.12487; 2604.27296 |
@@ -119,6 +119,18 @@ Real runs so far cover H2 and H5 only. Two deviations from the pre-registered de
 | schema card + harness-run query | 1.00 [0.89, 1.00] | 0/30 | 826 | 56 |
 
 Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over items). Raw CSV got every lookup right (8/8) and 4/7 argmax, but no count (0/8) and no sum (0/7). The schema arm used 1.8% of the input tokens and 7% of the output tokens. On claude-sonnet-5-5 (10 questions per arm, same cap, no truncation) the result is the same: 0.40 [0.17, 0.69] vs 1.00 [0.72, 1.00], paired +0.60 [+0.30, +0.90], output 382 vs 52 tokens.
+
+**By question type** (same runs; Wilson 95% intervals):
+
+| question type | Haiku raw CSV | Haiku schema | Sonnet raw CSV | Sonnet schema |
+|---|---|---|---|---|
+| lookup | 8/8, 1.00 [0.68, 1.00] | 8/8, 1.00 [0.68, 1.00] | 3/3 | 3/3 |
+| count | 0/8, 0.00 [0.00, 0.32] | 8/8 | 0/3 | 3/3 |
+| sum | 0/7, 0.00 [0.00, 0.35] | 7/7 | 1/2 | 2/2 |
+| argmax | 4/7, 0.57 [0.25, 0.84] | 7/7 | 0/2 | 2/2 |
+| count + sum + argmax | 4/22, 0.18 [0.07, 0.39] | 22/22, 1.00 [0.85, 1.00] | 1/7, 0.14 [0.03, 0.51] | 7/7, 1.00 [0.65, 1.00] |
+
+The whole H2 gap comes from aggregate questions: on lookups both arms are perfect. Because the harness computes the aggregate exactly once the query is right, the schema arm measures whether the model can write the right query, while the raw-CSV arm measures whether it can count and add over 800 rows in its head. That is the practical comparison H2 is about, but the 1.00 also reflects a query language whose operators match the four question types.
 
 Latency was not measured for H2 in these runs (they used the Batch API). The 15× drop in output tokens bounds decode time but is not a latency measurement.
 
@@ -155,12 +167,16 @@ The mock report (`results/mock_pilot/report/`) prints every verdict as "harness 
 
 # 8. Limitations
 
-- **Latency on hosted runners.** Real runs execute on GitHub-hosted runners, which add network latency that varies between runs, runners and times of day. **Latency numbers are comparable only within one run batch**, never across runs or with other machines. Token counts and accuracy are unaffected.
-- **Synthetic workloads.** They isolate the representation variable but are cleaner than production traces.
+- **Small samples.** The clean H2 run has 30 questions per arm on Haiku and 10 on Sonnet; H5 has 30 pairs. The H2 gap is large enough to separate, but per-type cells have 2 to 8 questions, and H5's accuracy comparison is inconclusive at this n.
+- **Synthetic tables.** W1 uses one generated orders table with regular columns and no missing or messy values. Real tables would be harder for both arms, and especially for writing a correct query.
+- **Query language matched to the questions.** The `schema` arm's JSON DSL has exactly the operators the four W1 question types need, and it is not general code execution. Its 1.00 is an upper bound for "schema card plus query" and would likely drop with open-ended questions or a general-purpose language.
+- **Single provider.** Two Anthropic models (Haiku 5.5, and Sonnet 5.5 on 10 questions per arm). Transfer to other providers or open models is untested.
+- **H3 and H4 not run.** H4 has no real data. H3's W2 summary cells were never answered; only a W4 half exists in the overspent main run and is not reported. H1 and H6 to H8 have data from that run but are not reported in this draft, because its generator repeated questions and its output caps differed between arms.
+- **Batch latency not measured.** The clean H2 runs used the Batch API, so H2 has no latency result; only H5 was timed. Fewer output tokens bound decode time but are not a latency measurement.
+- **Latency on hosted runners.** Timed runs execute on GitHub-hosted runners, which add network latency that varies between runs, runners and times of day. Latency numbers are comparable only within one run, never across runs or with other machines. Token counts and accuracy are unaffected.
+- **2,000-row truncation.** In the main run the pre-registered 2,000-row H2 cell gave raw CSV a 400-token output cap and the schema arm 300; 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens. Its 1.00 vs 0.27 is not reported as an effect, and the clean test was moved to 800 rows. H2 at 2,000 rows remains untested under equal caps.
+- **Budget overrun.** The plan allowed $4.00 at worst under a $4.50 stop; the main run cost $6.16 by itself, and total spend to date is $6.80. Cause: the planner estimated tokens as characters/3, but CSV tokenizes at 1.90 times that, so each 2,000-row CSV prompt was about 113K tokens, past Haiku's 100K tier, where input is priced 5 times higher. Those 199 calls cost $5.68, 92% of the run, and the run was sent as one batch reserved against the low estimate, so the stop could not intervene. Fix: every request is now counted exactly with the free token-counting endpoint before sending, prompts above 95K tokens are refused, each request is priced at its exact input plus its full output cap, batches are sent in chunks of at most $0.25 that are each reserved against the stop before submission, and results are written to the ledger before the cap is checked.
 - **Stand-ins.** `hier` and `lingua` are lexical, deterministic stand-ins for RAPTOR and LLMLingua; results say nothing about the published systems.
-- **Approximate tokenizer** in planning; billed tokens come from the API usage block.
-- **Two models from one provider** and a small check run on the second; transfer to other models is untested.
-- **Sample size.** H2 and H5 are sized for separated intervals at the assumed effects (Section 6.1); other cells have 24–30 items (10–12 in latency and check runs), so many of their verdicts may be INCONCLUSIVE, and those will be reported as such.
 - **Shared ledger.** The budget stop is cumulative across runs by design; a large first run reduces what later runs can spend.
 
 # 9. Related work

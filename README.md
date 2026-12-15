@@ -21,7 +21,7 @@ It reports a Pareto frontier per workload, so the answer to "which context strat
 | raw CSV | 0.40 [0.25, 0.58] | 0/30 | 45,414 | 847 |
 | schema card + harness-run query | 1.00 [0.89, 1.00] | 0/30 | 826 | 56 |
 
-Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over items). Raw CSV got every lookup right (8/8) and 4/7 argmax, but no count (0/8) and no sum (0/7). The schema arm used 1.8% of the input tokens and 7% of the output tokens. On claude-sonnet-5-5 (10 questions per arm, same cap, no truncation) the result is the same: 0.40 [0.17, 0.69] vs 1.00 [0.72, 1.00], paired +0.60 [+0.30, +0.90], output 382 vs 52 tokens.
+Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over items). By question type, raw CSV got 8/8 lookups, 0/8 counts, 0/7 sums and 4/7 argmax; the schema arm got all of them. The gap is entirely on aggregate questions (raw CSV 4/22, 0.18 [0.07, 0.39], vs 22/22). The schema arm's query language has exactly the operators these four question types need, so its 1.00 is an upper bound. The schema arm used 1.8% of the input tokens and 7% of the output tokens. On claude-sonnet-5-5 (10 questions per arm, same cap, no truncation) the result is the same: 0.40 [0.17, 0.69] vs 1.00 [0.72, 1.00], paired +0.60 [+0.30, +0.90], output 382 vs 52 tokens.
 
 Latency was not measured for H2 in these runs (they used the Batch API). The 15× drop in output tokens bounds decode time but is not a latency measurement.
 
@@ -81,7 +81,7 @@ Strategies (each is a `ContextStore`):
 | `lingua:r`, `lingua_qi:r` | keep ratio r of tokens, query-aware or query-independent (a lexical stand-in for LLMLingua) | lossy compression |
 | `summary:k` | rolling LLM summary every k units | log compaction |
 | `typed` | typed key/value state slots, newest value wins | materialized view |
-| `schema` | schema card plus a harness-executed query (W1) | query planner + code |
+| `schema` | schema card plus one query in a small JSON DSL that the harness executes (W1; not general code execution) | query planner |
 
 Answers can be requested as `ids` (return order IDs) or `prose` (restate rows), to measure output-side cost.
 
