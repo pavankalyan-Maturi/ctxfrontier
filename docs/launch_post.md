@@ -49,11 +49,15 @@ Some of these have support in the literature. Some are guesses. All of them get 
 
 ## Results
 
-**Results are pending.** The harness, tests and a mock backend are done, and the full real run is planned at about $2.80 at list prices ($4.00 at worst), with a hard stop at $4.50. When the run finishes, this section gets the leaderboard and the eight verdicts, copied from the generated report and not edited.
+The first real runs cover two of the eight bets.
+
+**Describe the table, don't paste it (H2).** On an 800-row orders table, Claude Haiku 5.5 answered all 30 questions correctly from a schema card plus a query the harness ran, against 12 of 30 when the raw CSV was pasted: a paired gap of 60 points [43, 77], using 1.8% of the input tokens. The raw-CSV arm got every lookup right and every count and sum wrong. Both arms had the same 2,000-token output cap and no answer was cut off. Sonnet 5.5 showed the same 60-point gap on 10 questions. At 2,000 rows, the size I pre-registered, the first run is not a fair test: most raw-CSV answers hit a 400-token output cap and were scored wrong, so I don't report that gap as an effect. Latency wasn't measured for this one.
+
+**Answer with IDs, not prose (H5).** With equal caps, prose answers used 3.4× the output tokens of ID lists, which misses my 5× bet, and took about twice as long end to end (2.13 s vs 0.93 s median) with the same time to first token. Accuracy was a wash at 30 pairs (0.60 vs 0.57, interval far too wide to call).
+
+The other six bets are still pending, and the leaderboard fills in when the rest of the matrix runs.
 
 [Leaderboard: paste `leaderboard.md` from the workflow artifact.]
-
-[Verdicts: paste the Hypotheses table from `report.md`.]
 
 ## Running it yourself
 

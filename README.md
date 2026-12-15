@@ -8,7 +8,41 @@
 
 It reports a Pareto frontier per workload, so the answer to "which context strategy is best?" becomes "which strategies are not dominated, at what size, on which kind of work".
 
-> **Status: no real results yet.** Everything under `results/mock_pilot/` comes from a deterministic mock backend and tests the harness only. Real numbers appear once you run the `benchmark` workflow (below). The leaderboard is pending.
+> **Status: first real results for H2 and H5 (2026-12-15); the rest of the matrix is partial.** Everything under `results/mock_pilot/` comes from a deterministic mock backend and tests the harness only. Real outcomes are under `results/real/`.
+
+## Results so far (real runs)
+
+### H2: schema card vs raw CSV
+
+**Clean run** (`h2_clean_haiku`, claude-haiku-5-5, 800 rows, 30 distinct questions per arm: 8 lookup, 8 count, 7 sum, 7 argmax; both arms capped at 2,000 output tokens; no answer was truncated):
+
+| arm | accuracy [Wilson 95%] | truncated | input tokens / question | output tokens / question |
+|---|---|---|---|---|
+| raw CSV | 0.40 [0.25, 0.58] | 0/30 | 45,414 | 847 |
+| schema card + harness-run query | 1.00 [0.89, 1.00] | 0/30 | 826 | 56 |
+
+Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over items). Raw CSV got every lookup right (8/8) and 4/7 argmax, but no count (0/8) and no sum (0/7). The schema arm used 1.8% of the input tokens and 7% of the output tokens. On claude-sonnet-5-5 (10 questions per arm, same cap, no truncation) the result is the same: 0.40 [0.17, 0.69] vs 1.00 [0.72, 1.00], paired +0.60 [+0.30, +0.90], output 382 vs 52 tokens.
+
+Latency was not measured for H2 in these runs (they used the Batch API). The 15× drop in output tokens bounds decode time but is not a latency measurement.
+
+**2,000 rows (the pre-registered size, from `main_haiku`) is not a clean test.** Output caps differed (400 for raw CSV, 300 for schema), 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens, above Haiku's 100K price tier. As scored, schema 1.00 vs raw CSV 0.27, but that gap is confounded by truncation and is not reported as an H2 effect. The 101 raw-CSV answers that finished scored 0.96; they skew toward short-answer questions, so that is not an unbiased estimate either.
+
+Verdict against the pre-registered H2 (schema at most 5 points worse than raw CSV at 2,000 rows): **supported at 800 rows** (schema is better and the intervals separate); **not cleanly tested at 2,000 rows**.
+
+### H5: answering with IDs vs restating rows (equal caps only)
+
+`latency_haiku`, claude-haiku-5-5, raw CSV at 200 rows, 30 distinct id-list questions each asked both ways, both arms capped at 2,000 output tokens, sequential streaming calls from a GitHub-hosted runner:
+
+| arm | accuracy [Wilson 95%] | truncated | output tokens / question | TTFT p50 / p95 | total latency p50 / p95 |
+|---|---|---|---|---|---|
+| IDs | 0.60 [0.42, 0.75] | 0/30 | 169 | 0.43 / 0.62 s | 0.93 / 2.07 s |
+| prose | 0.57 [0.39, 0.73] | 0/30 | 582 | 0.43 / 0.53 s | 2.13 / 3.20 s |
+
+Input was 11,345 tokens per question for both arms (prose instructions add 20). Paired, prose minus IDs: accuracy −0.03 [−0.30, +0.23]; output **+413 tokens [+340, +488], 3.4×**; total latency **+1.05 s [+0.83, +1.28], about 2×**; TTFT −0.01 s [−0.05, +0.02], no difference.
+
+Verdict against the pre-registered H5 (at least 5× fewer output tokens, at most 5 points less accurate, lower latency): the latency part holds; the token reduction is 3.4×, short of the 5× threshold; accuracy is inconclusive at n = 30. Earlier H5 numbers from `main_haiku` are withdrawn because its arms had unequal caps (400 for IDs, 2,000 for prose).
+
+Raw outcomes, call logs and the spend ledger are in `results/real/`; per-cell tables in `results/real/cell_metrics.md`.
 
 ## Leaderboard
 
