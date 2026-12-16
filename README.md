@@ -8,11 +8,13 @@
 
 It reports a Pareto frontier per workload, so the answer to "which context strategy is best?" becomes "which strategies are not dominated, at what size, on which kind of work".
 
-> **Status (2026-12-15): real results for H2 and H5 only; H1, H3, H4 and H6 to H8 are pre-registered but not run. Paid runs are stopped (spend $6.90).** Everything under `results/mock_pilot/` comes from a deterministic mock backend and tests the harness only. Real outcomes are under `results/real/`.
+> **Status (2026-12-16): findings on one workload (W1, tabular QA); real results for H2 and H5 only; H1, H3, H4 and H6 to H8 are pre-registered but not run. Paid runs are stopped (spend $6.90).** Everything under `results/mock_pilot/` comes from a deterministic mock backend and tests the harness only. Real outcomes are under `results/real/`.
+
+Repository: https://github.com/pavankalyan-Maturi/ctxfrontier. Paper: [`paper/ctxfrontier.md`](paper/ctxfrontier.md). How to reproduce the numbers: [`REPRODUCE.md`](REPRODUCE.md).
 
 ## Results so far (real runs)
 
-### H2: schema card vs raw CSV
+### H2: schema card + query engine vs pasted rows
 
 **Clean run** (`h2_clean_haiku`, claude-haiku-5-5, 800 rows, 30 distinct questions per arm: 8 lookup, 8 count, 7 sum, 7 argmax; both arms capped at 2,000 output tokens; no answer was truncated):
 
@@ -30,20 +32,22 @@ Paired difference (schema minus CSV): **+0.60 [+0.43, +0.77]** (bootstrap over i
 | raw CSV | 0.33 [0.15, 0.58] | 0.44 / 0.53 s | 3.37 / 6.01 s |
 | schema card + harness-run query | 1.00 [0.80, 1.00] | 0.38 / 0.52 s | 0.51 / 0.68 s |
 
-Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (about 0.17× the time); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run. No call used prompt caching: the raw-CSV arm sends no `cache_control`, and the API reported `cache_read_input_tokens` = 0 and `cache_creation_input_tokens` = 0 for all 30 calls (also for every call of the other paid runs), so the raw-CSV TTFT is an uncached prefill time and its cost is the uncached input rate.
+Paired, schema minus raw CSV: total latency **−2.72 s [−3.67, −1.75]** (ratio of means 0.17×); TTFT −0.04 s [−0.08, +0.00], no clear difference despite 55× fewer input tokens; accuracy +0.67 [+0.40, +0.87], consistent with the batch run. The time saved is decode time: raw CSV wrote 822 output tokens per question against 57. Latency is comparable only within this run. No call used prompt caching: the raw-CSV arm sends no `cache_control`, and the API reported `cache_read_input_tokens` = 0 and `cache_creation_input_tokens` = 0 for all 30 calls (also for every call of the other paid runs), so the raw-CSV TTFT is an uncached prefill time and its cost is the uncached input rate.
 
 **Out-of-DSL test** (`h2_outdsl_haiku`, Haiku, 800 rows, Batch API, cap 2,000, no truncation): 10 distinct questions per arm that the query language cannot express in one query (3 medians, 3 percentages, 2 two-column OR conditions, 2 "which order is furthest from the mean"). The schema arm (`schema:open`) gets the same card and query instructions plus one line: if no single query fits, answer from the card or reply `CANNOT_ANSWER`. It never sees raw rows, and a query it writes anyway is still executed and scored.
 
 | arm | accuracy [Wilson 95%] | abstained (CANNOT_ANSWER) | forced a query | output tokens / question |
 |---|---|---|---|---|
-| raw CSV | 0.10 [0.02, 0.40] | 0/10 | n/a | 1,238 |
+| raw CSV | 0.10 [0.02, 0.40] | 0/10 (1 reply was "UNKNOWN", scored wrong) | n/a | 1,238 |
 | schema card (open) | 0.00 [0.00, 0.28] | 8/10 | 2/10, both wrong | 90 |
 
-Paired, schema minus raw CSV: −0.10 [−0.30, 0.00]. Both forced queries were medians written as a `list` query, which returned the whole column instead of one number. Raw CSV answered every question but got only one right (an outlier question); its medians, percentages and OR counts were all off. Outside its query language the schema arm mostly abstains rather than guessing, which is honest but scores zero, so the in-DSL 1.00 holds only for questions the query language can express.
+Paired, schema minus raw CSV: −0.10 [−0.30, 0.00]. Both forced queries were medians written as a `list` query, which returned the whole column instead of one number. Raw CSV gave 9 answers, 8 of them wrong, and replied "UNKNOWN" once, which the scorer counts as a wrong answer rather than an abstention; its one right answer was an outlier question, and its medians, percentages and OR counts were all off. Outside its query language the schema arm mostly abstains rather than guessing, which is honest but scores zero, so the in-DSL 1.00 holds only for questions the query language can express.
 
 **2,000 rows (the pre-registered size, from `main_haiku`) is not a clean test.** Output caps differed (400 for raw CSV, 300 for schema), 299 of 400 raw-CSV answers (75%) hit the cap and were scored wrong, and each raw-CSV prompt was about 113K tokens, above Haiku's 100K price tier. As scored, schema 1.00 vs raw CSV 0.27, but that gap is confounded by truncation and is not reported as an H2 effect. The 101 raw-CSV answers that finished scored 0.96; they skew toward short-answer questions, so that is not an unbiased estimate either.
 
-Verdict against the pre-registered H2 (schema at most 5 points worse than raw CSV at 2,000 rows): **supported at 800 rows** (schema is better and the intervals separate); **not cleanly tested at 2,000 rows**.
+Verdict against the pre-registered H2 (schema at most 5 points worse than raw CSV at 2,000 rows): **SUPPORTED at 800 rows** (schema is better and the intervals separate); **NOT TESTED at 2,000 rows** (confounded, see above).
+
+What this compares is the whole package, a schema card plus a query engine that the harness runs, against pasting rows. A raw-CSV arm with the same query engine was not run, so the result does not separate the representation from the executor.
 
 ### H5: answering with IDs vs restating rows (equal caps only)
 
@@ -56,9 +60,9 @@ Verdict against the pre-registered H2 (schema at most 5 points worse than raw CS
 
 Input was 11,345 tokens per question for both arms (prose instructions add 20). Paired, prose minus IDs: accuracy −0.03 [−0.30, +0.23]; output **+413 tokens [+340, +488], 3.4×**; total latency **+1.04 s [+0.83, +1.28], about 2×**; TTFT −0.01 s [−0.05, +0.02], no difference.
 
-Verdict against the pre-registered H5 (at least 5× fewer output tokens, at most 5 points less accurate, lower latency): the latency part holds; the token reduction is 3.4×, short of the 5× threshold; accuracy is inconclusive at n = 30. Earlier H5 numbers from `main_haiku` are withdrawn because its arms had unequal caps (400 for IDs, 2,000 for prose).
+Verdict against the pre-registered H5 (at least 5× fewer output tokens, at most 5 points less accurate, lower latency): latency **SUPPORTED**; tokens **REFUTED** (3.44× as a ratio of means, paired bootstrap interval [2.80, 4.43], wholly below 5×); accuracy **INCONCLUSIVE** at n = 30 (exact McNemar p = 1.0). Earlier H5 numbers from `main_haiku` are withdrawn because its arms had unequal caps (400 for IDs, 2,000 for prose).
 
-Raw outcomes, call logs and the spend ledger are in `results/real/`; per-cell tables in `results/real/cell_metrics.md`.
+Raw outcomes, call logs and the spend ledger are in `results/real/`; per-cell tables in `results/real/cell_metrics.md`. Every number in this section is mapped to the file it comes from in [`results/real/TRACE.md`](results/real/TRACE.md). McNemar tests, the latency decomposition and cost per question are computed by `scripts/derived_stats.py` into [`results/real/derived_stats.md`](results/real/derived_stats.md).
 
 ## Leaderboard (measured cells only)
 
@@ -69,7 +73,7 @@ Every row is a real run with distinct questions and equal output caps (2,000 tok
 | H2, W1 @800 rows, in-DSL questions, n = 30 per arm | Haiku 5.5 | schema card vs raw CSV | 1.00 [0.89, 1.00] vs 0.40 [0.25, 0.58] | +0.60 [+0.43, +0.77] | input 826 vs 45,414; output 56 vs 847 per question | [`h2_clean_haiku/`](results/real/h2_clean_haiku/) |
 | H2, W1 @800 rows, in-DSL questions, n = 10 per arm | Sonnet 5.5 | schema card vs raw CSV | 1.00 [0.72, 1.00] vs 0.40 [0.17, 0.69] | +0.60 [+0.30, +0.90] | output 52 vs 382 per question | [`check_sonnet/`](results/real/check_sonnet/) |
 | H2 latency, W1 @800 rows, sequential, n = 15 per arm | Haiku 5.5 | schema card vs raw CSV | 1.00 [0.80, 1.00] vs 0.33 [0.15, 0.58] | latency −2.72 s [−3.67, −1.75] | total p50 0.51 vs 3.37 s; TTFT p50 0.38 vs 0.44 s; no prompt caching | [`h2_latency_haiku/`](results/real/h2_latency_haiku/) |
-| H2, W1 @800 rows, out-of-DSL questions, n = 10 per arm | Haiku 5.5 | schema card (open) vs raw CSV | 0.00 [0.00, 0.28] vs 0.10 [0.02, 0.40] | −0.10 [−0.30, 0.00] | schema abstained 8/10 and forced 2 wrong queries; raw CSV answered all, 9 wrong | [`h2_outdsl_haiku/`](results/real/h2_outdsl_haiku/), [`reply_kinds.md`](results/real/h2_outdsl_haiku/reply_kinds.md) |
+| H2, W1 @800 rows, out-of-DSL questions, n = 10 per arm | Haiku 5.5 | schema card (open) vs raw CSV | 0.00 [0.00, 0.28] vs 0.10 [0.02, 0.40] | −0.10 [−0.30, 0.00] | schema abstained 8/10 and forced 2 wrong queries; raw CSV gave 9 answers (8 wrong) and replied "UNKNOWN" once | [`h2_outdsl_haiku/`](results/real/h2_outdsl_haiku/), [`reply_kinds.md`](results/real/h2_outdsl_haiku/reply_kinds.md) |
 | H5, W1 @200 rows, id-list questions, n = 30 pairs | Haiku 5.5 | IDs vs prose | 0.60 [0.42, 0.75] vs 0.57 [0.39, 0.73] | prose minus IDs −0.03 [−0.30, +0.23]; latency +1.04 s [+0.83, +1.28] | output 169 vs 582 (3.4×); total p50 0.93 vs 2.13 s; same TTFT | [`latency_haiku/`](results/real/latency_haiku/) |
 
 ## What is measured
@@ -121,25 +125,29 @@ In the GitHub repository: **Settings → Secrets and variables → Actions → N
 - Name: `BENCH_ANTHROPIC_KEY`
 - Value: your Anthropic API key
 
-Nothing else reads a key. The harness passes it explicitly to the client (`anthropic.Anthropic(api_key=...)`) and never reads `ANTHROPIC_API_KEY`. Workflows never print it, and a unit test (`tests/test_secrets.py`) fails if a workflow echoes it or if a key-shaped string appears in the repo. Only the `smoke` and `benchmark` workflows can see the secret, and only in the step that calls the API.
+Nothing else reads a key. The harness passes it explicitly to the client (`anthropic.Anthropic(api_key=...)`) and never reads `ANTHROPIC_API_KEY`. Workflows never print it, and a unit test (`tests/test_secrets.py`) fails if a workflow echoes it or if a key-shaped string appears in the repo. Only the `smoke`, `benchmark`, `plan_exact` and `resume_batches` workflows can see the secret, and only in the step that calls the API.
 
 ### 2. Run the workflows (Actions tab → pick a workflow → Run workflow)
 
-| order | workflow | inputs | what it does | estimated cost |
-|---|---|---|---|---|
-| auto | `tests` | none (runs on every push) | unit tests plus an end-to-end mock run; no secrets | $0 |
-| 1 | `smoke` | none | one tiny `claude-haiku-5-5` call to check the key works | < $0.001 |
-| 2 | `benchmark` | `config=main_haiku` | quality run, Batch API, 5 workloads; H2 gets 400 items at 2,000 rows and H5 gets 160 paired items, other cells 24–30 items | ≈ $2.03 (upper bound $2.87) |
-| 3 | `benchmark` | `config=latency_haiku` | sequential streaming calls for TTFT and latency, weighted to H5 (30 pairs) and H2 | ≈ $0.27 (upper bound $0.38) |
-| 4 | `benchmark` | `config=check_sonnet` | about 90 calls on `claude-sonnet-5-5` to check the Haiku ordering on H2, H5 and H4 | ≈ $0.50 (upper bound $0.75) |
+| workflow | trigger | what it does | spends money |
+|---|---|---|---|
+| `tests` | every push | unit tests, the trace check and an end-to-end mock run; no secrets | no |
+| `smoke` | manual | one tiny `claude-haiku-5-5` call to check the key works | < $0.001 |
+| `benchmark` | manual | runs one config against the API (configs: `main_haiku`, `latency_haiku`, `check_sonnet`, `h2_clean_haiku`, `h2_latency_haiku`, `h2_outdsl_haiku`) | yes |
+| `plan_exact` | manual | prices the remaining work of a config from the free `count_tokens` endpoint; generation is disabled | no |
+| `analyze_cached` | manual | restores a saved response cache and replays a config from it (`--backend replay`); uncached requests are marked not run, never sent | no ($0) |
+| `resume_batches` | manual | collects Message Batches a `benchmark` run submitted but could not wait for; never submits a new batch | only batches already submitted |
+| `registry_maintenance` | manual | marks a batch as settled when its cost is already in the ledger | no |
 
-Total ≈ $2.80, upper bound ≈ $4.00, which stays under the $4.50 auto-stop. Estimates come from `ctxfrontier plan`, which dry-runs every episode on the mock and prices it at list rates, Batch 50% discount included. Run `benchmark` with `dry_run=true` first to see the plan without spending.
+**What actually ran.** Total spend across all runs is **$6.90** (the ledger total). The H2 and H5 results above come from `h2_clean_haiku`, `h2_latency_haiku`, `h2_outdsl_haiku`, `latency_haiku` and `check_sonnet` (20 calls, H2 only). `main_haiku` accounts for most of the spend; its 2,000-row H2 cell is the confounded one above, and its H5 numbers are withdrawn (unequal caps).
+
+**The original plan (pre-registration, before the overrun).** `smoke`, then `benchmark` with `main_haiku` (≈ $2.03; H2 400 items at 2,000 rows, H5 160 pairs, other cells 24–30 items), `latency_haiku` (≈ $0.27) and `check_sonnet` (92 calls planned on `claude-sonnet-5-5`, ≈ $0.50): total ≈ $2.80, upper bound ≈ $4.00, under a $4.50 auto-stop. These are plan figures from `ctxfrontier plan`, not results. Why the spend ended at $6.90 is in the paper, Appendix B.
 
 `benchmark` inputs:
 
-- `config`: `main_haiku`, `latency_haiku` or `check_sonnet` (files in `configs/`).
+- `config`: one of the six configs above (files in `configs/`).
 - `workloads`: `all`, or a comma list such as `w1_tabular,w3_multihop`.
-- `budget`: auto-stop in USD, default `4.50`. Values above 4.50 are clamped to 4.50.
+- `budget`: auto-stop in USD for cumulative spend. The workflow accepts values up to 6.900215, the current ledger total, so no further paid call can start.
 - `dry_run`: print the plan and cost estimate only.
 
 ### Headline hypotheses and sample sizes
@@ -148,9 +156,10 @@ Two of the eight pre-registered hypotheses get most of the budget, because neith
 
 ### 3. Budget and caching
 
-- Spend is tracked in one ledger (`ledger-anthropic.jsonl`) that is shared by `smoke` and every `benchmark` run through `actions/cache`. The auto-stop applies to the **cumulative** spend across runs, not per run.
-- Before each call the runner reserves a pessimistic upper bound (input × 1.3 plus the full `max_tokens`), so it stops before the limit, not after. Episodes that could not run are marked `budget_stop` in the logs.
-- Responses are cached on disk keyed by request, model and settings. Re-running a workflow serves cached responses at $0.
+- Spend is tracked in one ledger (`ledger-anthropic.jsonl`) shared by `smoke`, `benchmark` and `resume_batches` through `actions/cache`. The auto-stop applies to the **cumulative** spend across runs, not per run.
+- Before sending, every uncached prompt is counted exactly with the free `count_tokens` endpoint. Prompts above 95,000 input tokens are refused. The rest go out in chunks of at most $0.25 (exact input cost plus the full `max_tokens`); a chunk that costs more than the budget left is refused and the run stops. The input × 1.3 margin is used only for planning before exact counts exist.
+- Each paid call's actual cost is appended to the ledger (flushed to disk) before the hard-cap check; if the write fails, the run aborts. Episodes that could not run are marked `budget_stop` in the logs.
+- Responses are cached on disk keyed by request, model and settings. Re-running a workflow, or replaying with `analyze_cached`, serves cached responses at $0.
 - The plan drops the most expensive cells first if the estimate does not fit the remaining budget.
 - Runs share a concurrency group, so two spending workflows never run at once.
 
@@ -193,14 +202,22 @@ The mock backend answers correctly only if every piece of evidence the question 
 
 ```
 ctxfrontier/          package: types, budget, cache, runner, metrics, report, cli
-  backends/          mock and anthropic
+  backends/          mock, anthropic and replay (cached responses only)
+  batches.py         Message Batch registry (resume without re-submitting)
+  tokenstats.py      estimated vs actual token audit
   strategies/        11 ContextStore strategies
   workloads/         W1–W5 generators and scorers
-configs/             main_haiku, latency_haiku, check_sonnet, smoke_mock
+configs/             main_haiku, latency_haiku, check_sonnet, h2_clean_haiku,
+                     h2_latency_haiku, h2_outdsl_haiku, smoke_mock
+scripts/             trace_check.py, derived_stats.py, outdsl_detail.py and helpers
 tests/               unit and end-to-end tests (mock only)
+results/real/        real outcomes, call logs, ledger, TRACE.md, derived_stats.md
 results/mock_pilot/  harness-check outputs from the mock
-docs/                strategy guide, workloads, metrics
-.github/workflows/   tests, smoke, benchmark
+paper/               the paper and positioning notes
+docs/                strategy guide, workloads, metrics, launch post draft
+REPRODUCE.md         how to reproduce every number (free replay)
+.github/workflows/   tests, smoke, benchmark, plan_exact, analyze_cached,
+                     resume_batches, registry_maintenance
 ```
 
 ## Known gaps
@@ -208,6 +225,7 @@ docs/                strategy guide, workloads, metrics
 - Token counts in planning use an approximate tokenizer; billed counts come from the API's usage block.
 - `hier` and `lingua` are lexical stand-ins, not the published RAPTOR or LLMLingua systems.
 - Workloads are synthetic and generated from fixed seeds (dev and test splits use different seeds).
+- Real results cover one workload (W1), one provider and two models; a raw-CSV arm with the same query engine was not run.
 - The project was renamed from TriadBench to CtxFrontier on 2026-12-14, to avoid sharing search results with a NeurIPS 2026 benchmark called TRIAD. `paper/positioning.md` has the name check.
 
 ## Licence

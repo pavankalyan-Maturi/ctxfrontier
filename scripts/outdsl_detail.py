@@ -38,7 +38,7 @@ for ep in build_episodes(cfg, {"w1_tabular"}):
     else:
         kind = "answer"
     groups[(ep.strategy, kind)].append(o["correct"])
-    q = ep.item.question.split("?")[0][:70]
+    q = ep.item.question.split("?")[0]
     print(f"| {ep.strategy} | {ep.item.params['qtype']} | {q}? | {ep.item.gold} | {kind} | {(o['answer'] or '')[:40]} | {o['correct']:.0f} |")
 print("\n| strategy | reply kind | n | correct |")
 print("|---|---|---|---|")

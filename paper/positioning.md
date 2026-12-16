@@ -96,7 +96,7 @@ The H2 cell alone is $1.21 of the main run (800 episodes, 400 of them pasting ab
 - **H2 at 2,000 rows** (the designed size, main run) is not a clean test: unequal caps (400 vs 300), 75% of raw-CSV answers truncated and scored wrong, prompts about 113K tokens. As scored 1.00 vs 0.27; this is not reported as an effect. The 400-item power design above was not achieved: the generator produced 199 distinct questions, and the clean run used 30.
 - **H5 under equal caps** (Haiku 5.5, 200 rows, 30 pairs, sequential streaming): prose uses 3.4× the output tokens (short of the 5× threshold), takes about 2× the end-to-end time (+1.04 s [+0.83, +1.28]) with the same TTFT, and accuracy is inconclusive (−0.03 [−0.30, +0.23]).
 
-Details and tables: README "Results so far" and paper Section 7.
+Details and tables: README "Results so far" and paper Section 5.
 
 ## 4. Venues
 
@@ -106,7 +106,7 @@ Checked on 2026-12-14 at the venue's own site unless noted. All times are AoE.
 |---|---|---|---|---|
 | ICML 2027 | Main track, contribution type "Datasets, Evaluations and Benchmarks" (no separate track) | Abstract Jan 14, 2027; full paper Jan 22, 2027 | Posted | [icml.cc call for papers](https://icml.cc/Conferences/2027/CallForPapers) |
 | ICLR 2027 workshops (Apr 29–30, 2027) | Workshop papers | ICLR suggests Feb 1, 2027; each workshop sets its own | Accepted workshop list not on iclr.cc yet | [iclr.cc call for workshops](https://iclr.cc/Conferences/2027/CallForWorkshops), [dates](https://iclr.cc/Conferences/2027/Dates) |
-| SEA @ ICLR 2027 (Scaling Environments for Agents) | Short (4 pp) or long (9 pp); benchmark construction is in scope | Feb 1, 2027 (marked tentative) | Posted | [sea-workshop.github.io/2027](https://sea-workshop.github.io/2027/) |
+| SEA @ ICLR 2027 (Scaling Environments for Agents) | Short (4 pp) or long (9 pp); benchmark construction is in scope | Feb 1, 2027 (marked tentative) | Call posted; the template and submission link were still "will be posted here" (checked 2026-12-15) | [sea-workshop.github.io/2027](https://sea-workshop.github.io/2027/) |
 | Efficient Reasoning @ ICLR 2027 | Workshop | Unknown: the page did not load | Check | [workshop page](https://ddigimon.github.io/workshop/efficient-reasoning-iclr-2027/) |
 | ACL 2027 (Kyoto, Aug 17–22, 2027) | Main via ARR; no resource or benchmark track | ARR Jan 4, 2027 | Posted | [ACL 2027 first call](https://www.aclweb.org/portal/content/acl-2027-first-call-papers) |
 | ICML 2027 workshops (Aug 5–6, 2027) | Workshop papers | Not announced (checked 2026-12-14) | | [icml.cc dates](https://icml.cc/Conferences/2027/Dates) |

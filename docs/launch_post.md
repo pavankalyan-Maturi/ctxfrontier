@@ -28,7 +28,7 @@ All five are synthetic and seeded, so anyone can regenerate them exactly and no 
 
 ## Eleven ways to build the context
 
-Full context in four table formats; a sliding window; a cache-friendly layout; BM25 retrieval; a two-level retrieval tree; a navigable index the model reads and then fetches from; query-aware and query-independent compression; a rolling summary; typed state slots where the newest value wins; and a "schema card plus code" strategy where the model writes a query and the harness runs it.
+Full context in four table formats; a sliding window; a cache-friendly layout; BM25 retrieval; a two-level retrieval tree; a navigable index the model reads and then fetches from; query-aware and query-independent compression; a rolling summary; typed state slots where the newest value wins; and a "schema card plus one query" strategy where the model writes one query in a small JSON query language and the harness runs it.
 
 Each is a small Python class that yields requests; the harness does batching, caching, pricing, timing and logging the same way for all of them. Adding your own takes about ten lines.
 
@@ -55,9 +55,15 @@ The first real runs cover two of the eight bets.
 
 **Answer with IDs, not prose (H5).** With equal caps, prose answers used 3.4× the output tokens of ID lists, which misses my 5× bet, and took about twice as long end to end (2.13 s vs 0.93 s median) with the same time to first token. Accuracy was a wash at 30 pairs (0.60 vs 0.57, interval far too wide to call).
 
-The other six bets are still pending, and the leaderboard fills in when the rest of the matrix runs.
+The other six bets were not run. Here is every cell that was measured:
 
-[Leaderboard: paste `leaderboard.md` from the workflow artifact.]
+| cell | model | arms | accuracy [Wilson 95%] | paired difference | tokens and latency | data |
+|---|---|---|---|---|---|---|
+| H2, W1 @800 rows, in-DSL questions, n = 30 per arm | Haiku 5.5 | schema card vs raw CSV | 1.00 [0.89, 1.00] vs 0.40 [0.25, 0.58] | +0.60 [+0.43, +0.77] | input 826 vs 45,414; output 56 vs 847 per question | [`h2_clean_haiku/`](../results/real/h2_clean_haiku/) |
+| H2, W1 @800 rows, in-DSL questions, n = 10 per arm | Sonnet 5.5 | schema card vs raw CSV | 1.00 [0.72, 1.00] vs 0.40 [0.17, 0.69] | +0.60 [+0.30, +0.90] | output 52 vs 382 per question | [`check_sonnet/`](../results/real/check_sonnet/) |
+| H2 latency, W1 @800 rows, sequential, n = 15 per arm | Haiku 5.5 | schema card vs raw CSV | 1.00 [0.80, 1.00] vs 0.33 [0.15, 0.58] | latency −2.72 s [−3.67, −1.75] | total p50 0.51 vs 3.37 s; TTFT p50 0.38 vs 0.44 s; no prompt caching | [`h2_latency_haiku/`](../results/real/h2_latency_haiku/) |
+| H2, W1 @800 rows, out-of-DSL questions, n = 10 per arm | Haiku 5.5 | schema card (open) vs raw CSV | 0.00 [0.00, 0.28] vs 0.10 [0.02, 0.40] | −0.10 [−0.30, 0.00] | schema abstained 8/10 and forced 2 wrong queries; raw CSV gave 9 answers (8 wrong) and replied "UNKNOWN" once | [`h2_outdsl_haiku/`](../results/real/h2_outdsl_haiku/), [`reply_kinds.md`](../results/real/h2_outdsl_haiku/reply_kinds.md) |
+| H5, W1 @200 rows, id-list questions, n = 30 pairs | Haiku 5.5 | IDs vs prose | 0.60 [0.42, 0.75] vs 0.57 [0.39, 0.73] | prose minus IDs −0.03 [−0.30, +0.23]; latency +1.04 s [+0.83, +1.28] | output 169 vs 582 (3.4×); total p50 0.93 vs 2.13 s; same TTFT | [`latency_haiku/`](../results/real/latency_haiku/) |
 
 ## Running it yourself
 
@@ -71,4 +77,4 @@ It is not a model leaderboard, and its tree and compression strategies are lexic
 
 ## Try it, break it, add to it
 
-The repo, the technical report and the research notes behind every claim are open: code under MIT, text and run outputs under CC BY 4.0. If you have a context strategy you believe in, write the class, run the workflow and send the frontier plot. If one of my eight bets is wrong, I want to know which one, and by how much.
+The repo (https://github.com/pavankalyan-Maturi/ctxfrontier), the technical report and the research notes behind every claim are open: code under MIT, text and run outputs under CC BY 4.0. If you have a context strategy you believe in, write the class, run the workflow and send the frontier plot. If one of my eight bets is wrong, I want to know which one, and by how much.

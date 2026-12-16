@@ -1,7 +1,8 @@
 """Check that every number in the results parts of the docs appears in results/real/.
 
 Numbers are taken from: README "Results so far" and "Leaderboard", paper Abstract,
-Sections 7.1-7.3 and 8, positioning "First results", launch post "Results". The
+Introduction, Sections 4 (deviations), 5 (results) and 6 (limitations), Appendix B
+(budget overrun), positioning "First results", launch post "Results". The
 haystack is every number in results/real/*.md, */*.md and the ledger, plus their
 roundings to 0, 1 and 2 decimals. Unmatched numbers are printed for a human to
 check against results/real/TRACE.md (derived ratios, plan figures, code constants).
@@ -80,24 +81,39 @@ post = Path("docs/launch_post.md").read_text()
 parts = {
     "README results": section(readme, "## Results so far", "## What is measured"),
     "paper abstract": section(paper, "# Abstract", "# 1. Introduction"),
-    "paper 7.1-7.3": section(paper, "## 7.1", "## 7.4"),
-    "paper 8": section(paper, "# 8. Limitations", "# 9."),
+    "paper 1 introduction": section(paper, "# 1. Introduction", "# 2."),
+    "paper 4 deviations": section(paper, "# 4. Deviations", "# 5."),
+    "paper 5 results": section(paper, "# 5. Results", "# 6."),
+    "paper 6 limitations": section(paper, "# 6. Limitations", "# 7."),
+    "paper appendix B": section(paper, "# Appendix B", "# Appendix C"),
     "positioning first results": section(pos, "### First results", "## 4."),
     "launch post results": section(post, "## Results", "## Running it yourself"),
 }
 SKIP = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}   # counts, section numbers, list items
+# Pre-registered plan figures and thresholds that appear in the checked sections.
+# They are not results, so they cannot be in results/real/; TRACE.md lists them.
+PLAN = {"160": "H5 planned items (paper Appendix A.5)",
+        "-5": "pre-registered non-inferiority margin in points (paper Appendix A.4)"}
+XREF = re.compile(r"\b(?:Sections?|Appendix)\s+[A-Z]?\d+(?:\.\d+)*(?:\s*(?:,|and|to)\s*[A-Z]?\d+(?:\.\d+)*)*")
+plan_used = set()
 for name, txt in parts.items():
     if not txt:
         print(f"FAIL: section not found: {name}"); fail = 1
         continue
     txt = "\n".join(l for l in txt.splitlines() if not l.lstrip().startswith("#"))
+    txt = XREF.sub("", txt)                      # cross-references such as "Section 5.1"
     miss = []
     for m in NUM.findall(txt):
         v = norm(m)
         if v in SKIP or v in hay or re.fullmatch(r"20\d\d", v):
             continue
+        if v in PLAN:
+            plan_used.add(f"{m} ({PLAN[v]})")
+            continue
         miss.append(m)
     print(f"{name}: {len(NUM.findall(txt))} numbers, {len(miss)} not found in results/real: {sorted(set(miss))}")
     fail |= bool(miss)
+if plan_used:
+    print("plan figures, not results (listed in TRACE.md):", "; ".join(sorted(plan_used)))
 print("TRACE CHECK", "FAILED" if fail else "PASSED")
 sys.exit(fail)
